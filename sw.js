@@ -1,4 +1,4 @@
-const CACHE = "fekka-pwa-v6-3";
+const CACHE = "fekka-pwa-v6-4";
 const ASSETS = [
   "./",
   "./index.html",

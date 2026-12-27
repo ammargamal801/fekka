@@ -39,6 +39,7 @@
     save: [["goal_id"], []],
     debt: [["wallet_id"], ["debt_id"]],
     refund: [["wallet_id", "cat_id", "ref_id"], []],
+    paid: [["bill_id", "due"], []], // ميعاد اتدفع بره البرنامج: يتقفل من غير ما يلمس أي رصيد أو مصروف
   };
 
   const KIND_NAMES = {
@@ -50,6 +51,7 @@
     save: "تحويش",
     debt: "أمانة / دين",
     refund: "مرتجع",
+    paid: "اتدفع من غير خصم",
   };
 
   const DEBT_KINDS = {
@@ -430,6 +432,12 @@
     let idb = null;
 
     const nextId = (tbl) => ++db.seq[tbl];
+    const dayNumber = (iso) => Number(iso.replace(/-/g, "")); // التأجيل متخزّن كآخر يوم فيه، عشان يخلص لوحده
+    // تأجيل قديم من غير نهاية: ينتهي آخر الشهر ده
+    const endOldPauses = () => {
+      for (const g of db.goals) if (g.paused === 1) g.paused = dayNumber(period(db, getToday())[1]);
+    };
+    endOldPauses();
     const hasRow = (tbl, id) => db[tbl].some((x) => x.id === id);
 
     const getSetting = (k, def = "") =>
@@ -529,8 +537,9 @@
             months_left = periodsUntil(db, dayIso, g.due);
             plan = Math.ceil((left + month) / (months_left * 100)) * 100;
           }
-          const need = g.paused ? 0 : Math.min(left, Math.max(0, plan - month));
-          return { ...g, saved, spent, left, plan, gold, has_gold, months_left, need };
+          const paused = g.paused >= dayNumber(dayIso) ? 1 : 0;
+          const need = paused ? 0 : Math.min(left, Math.max(0, plan - month));
+          return { ...g, saved, spent, left, plan, gold, has_gold, months_left, month, paused, need };
         });
     }
 
@@ -631,31 +640,33 @@
     function setAside(dayIso) {
       const money = balances();
       const locked = protectedIds();
-      const savings = db.wallets
-        .filter((w) => w.type === "savings" || locked.includes(w.id))
-        .reduce((a, w) => a + money[w.id], 0);
+      const star = String(getSetting("savings_wallet_id", ""));
       const goalsSaved = goals(dayIso).reduce((a, g) => a + g.saved, 0);
-      return Math.max(savings, goalsSaved);
+      // حساب التحويش الافتراضي (لو مش نوعه ادخار) بيتجمّد منه المتحوّش بس، والباقي فيه للصرف
+      const frozen = db.wallets
+        .filter((w) => w.type === "savings" || locked.includes(w.id))
+        .reduce((a, w) => a + (w.type !== "savings" && String(w.id) === star ? Math.min(money[w.id], goalsSaved) : money[w.id]), 0);
+      return Math.max(frozen, goalsSaved);
     }
 
     function report(dayIso, untilIso = null) {
       const [start, end] = period(db, dayIso);
       const upper = untilIso && untilIso < end ? untilIso : end;
       const inSpan = (t) => !t.deleted && t.day >= start && t.day <= upper;
-      const refByCat = {};
+      // المرتجع بيتخصم من المصروف الأصلي نفسه، في شهره ونوعه
+      const back = {};
+      for (const t of db.tx) if (!t.deleted && t.kind === "refund") back[t.ref_id] = (back[t.ref_id] || 0) + t.amount;
       const expByCat = {};
-      let refundsTotal = 0, grossTotal = 0, fromGoals = 0, adjustSum = 0, incomeSum = 0;
+      let refundsTotal = 0, fromGoals = 0, adjustSum = 0, incomeSum = 0;
 
       for (const t of db.tx) {
         if (!inSpan(t)) continue;
-        if (t.kind === "refund") {
-          refByCat[t.cat_id] = (refByCat[t.cat_id] || 0) + t.amount;
-          refundsTotal += t.amount;
-        } else if (t.kind === "expense" && t.goal_id === null) {
+        if (t.kind === "expense" && t.goal_id === null) {
+          const net = t.amount - (back[t.id] || 0);
           if (!expByCat[t.cat_id]) expByCat[t.cat_id] = { total: 0, count: 0 };
-          expByCat[t.cat_id].total += t.amount;
+          expByCat[t.cat_id].total += net;
           expByCat[t.cat_id].count += 1;
-          grossTotal += t.amount;
+          refundsTotal += t.amount - net;
         } else if (t.kind === "expense" && t.goal_id !== null) {
           fromGoals += t.amount;
         } else if (t.kind === "adjust") {
@@ -668,7 +679,7 @@
       const cats = Object.entries(expByCat)
         .map(([cid, info]) => {
           const cat = db.cats.find((c) => c.id === Number(cid));
-          const net = Math.max(0, info.total - (refByCat[cid] || 0));
+          const net = info.total;
           return {
             id: Number(cid),
             name: cat ? cat.name : "",
@@ -677,11 +688,11 @@
             average: Math.floor(net / info.count),
           };
         })
-        .sort((a, b) => b.total - a.total);
+        .sort((a, b) => b.total - a.total || a.id - b.id);
 
       return {
         cats,
-        total: Math.max(0, grossTotal - refundsTotal),
+        total: cats.reduce((a, c) => a + c.total, 0),
         refunds: refundsTotal,
         from_goals: fromGoals,
         unknown: adjustSum === 0 ? 0 : -adjustSum,
@@ -763,11 +774,11 @@
       const days_left = diffDays(dayIso, end) + 1;
       const spent_month = report(dayIso).total;
       // الالتزامات المدفوعة بره المعدل: بتتدفع مرة، ومخصومة لوحدها في «التزامات متبقية»
-      const billTx = new Set(db.tx.filter((t) => t.bill_id !== null).map((t) => t.id));
-      const bills_paid = db.tx
-        .filter((t) => !t.deleted && t.day >= start && t.day <= end)
-        .reduce((a, t) => a + (t.kind === "expense" && t.bill_id !== null ? t.amount
-          : t.kind === "refund" && billTx.has(t.ref_id) ? -t.amount : 0), 0);
+      const billTx = new Set(db.tx
+        .filter((t) => !t.deleted && t.kind === "expense" && t.bill_id !== null && t.day >= start && t.day <= end)
+        .map((t) => t.id));
+      const bills_paid = db.tx.reduce((a, t) => a + (t.deleted ? 0
+        : billTx.has(t.id) ? t.amount : t.kind === "refund" && billTx.has(t.ref_id) ? -t.amount : 0), 0);
       const daily_avg = Math.floor(Math.max(0, spent_month - bills_paid) / days_passed);
       const projected_spend = daily_avg * Math.max(0, days_left - 1);
       return {
@@ -913,10 +924,9 @@
           .reduce((a, x) => a + x.amount, 0);
         if (t.amount > orig.amount - already) fail("مبلغ المرتجع أكبر من المتبقي في المصروف الأصلي");
       } else if (txId && t.kind === "expense") {
-        const already = db.tx
-          .filter((x) => !x.deleted && x.kind === "refund" && x.ref_id === txId)
-          .reduce((a, x) => a + x.amount, 0);
-        if (already && t.amount < already) fail("فيه مرتجع مسجّل أكبر من المبلغ الجديد");
+        const backs = db.tx.filter((x) => !x.deleted && x.kind === "refund" && x.ref_id === txId);
+        if (backs.length && t.amount < backs.reduce((a, x) => a + x.amount, 0)) fail("فيه مرتجع مسجّل أكبر من المبلغ الجديد");
+        if (backs.some((x) => x.day < t.day)) fail("فيه مرتجع بتاريخ قبل التاريخ الجديد");
       }
     }
 
@@ -1043,7 +1053,9 @@
       const raw = String(getSetting("savings_wallet_id", "")).trim();
       if (!raw || !/^\d+$/.test(raw)) return null;
       const wid = Number(raw);
-      return hasRow("wallets", wid) ? wid : null;
+      const w = db.wallets.find((x) => x.id === wid);
+      // حساب اتشال من الشاشات ما ينفعش يستقبل تحويش. لو رجع، بيرجع افتراضي لوحده
+      return w && (!w.hidden || balances()[wid]) ? wid : null;
     }
 
     function buildState() {
@@ -1315,6 +1327,13 @@
         recordTx(v.id, "expense", total, v.day || getToday(), note, { wallet_id: v.wallet_id, cat_id: b.cat_id, bill_id: b.id, due: v.due });
         return { amount: total };
       },
+      paid_before: (v) => {
+        const b = db.bills.find((x) => x.id === v.bill_id);
+        if (!b) fail("الالتزام مش موجود");
+        for (const due of v.dues) {
+          recordTx(`${v.id}-${due}`, "paid", b.amount, due < getToday() ? due : getToday(), "", { bill_id: b.id, due });
+        }
+      },
       change_payment: (v) => {
         ACTIONS.edit_tx({ id: v.id, amount: v.amount, wallet_id: v.wallet_id });
       },
@@ -1354,7 +1373,7 @@
       pause_goal: (v) => {
         const g = db.goals.find((x) => x.id === v.id);
         if (!g) fail("الهدف مش موجود");
-        g.paused = v.paused ? 1 : 0;
+        g.paused = v.paused ? dayNumber(period(db, getToday())[1]) : 0;
       },
       save: (v) => {
         const amount = parseExpr(v.amount);
@@ -1526,6 +1545,8 @@
         validateTx(t, v.id);
         atomic(() => {
           Object.assign(old, t);
+          // المرتجع بيفضل على نوع المصروف بتاعه
+          for (const x of db.tx) if (x.kind === "refund" && x.ref_id === v.id) x.cat_id = t.cat_id;
           const d = t.debt_id && db.debts.find((x) => x.id === t.debt_id);
           // الحركة اللي فتحت الدين: مبلغه وتاريخه منها
           if (d && t.amount * debtSign(d.kind) > 0) Object.assign(d, { amount: Math.abs(t.amount), day: t.day });
@@ -1574,6 +1595,7 @@
         if (!b) fail("النسخة مش موجودة أو تالفة");
         takeSnapshot(true);
         db = normalizeDb(b.data);
+        endOldPauses();
       },
       export: () => {
         const safe = (x) => (x && "=+-@".includes(x[0]) ? "'" + x : x || "");
@@ -1622,6 +1644,7 @@
         if (Number(backup.version || 0) > VERSION) fail("النسخة دي من برنامج أحدث");
         takeSnapshot(true);
         db = normalizeDb(backup);
+        endOldPauses();
       },
       fetch_rates: async () => {
         const getJson = async (url) => {
@@ -1722,6 +1745,7 @@
         }
       }
       if (loaded) db = normalizeDb(loaded);
+      endOldPauses();
       takeSnapshot(false);
       await persist();
       if (typeof navigator !== "undefined" && navigator.storage?.persist) {

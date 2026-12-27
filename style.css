@@ -380,6 +380,10 @@ section > .row:first-child {
   color: #f4f4f5;
   background: transparent;
 }
+.hero .plain {
+  position: relative;
+  z-index: 1; /* الرقم الكبير تحتها كان بيغطّي نصها */
+}
 .hero .plain:hover {
   background: rgba(255, 255, 255, 0.12);
 }
@@ -1483,4 +1487,12 @@ body.privacy .usd-tag {
     bottom: calc(78px + env(safe-area-inset-bottom));
     left: 12px;
   }
+}
+
+.paid-before {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }

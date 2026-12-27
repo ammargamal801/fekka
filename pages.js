@@ -163,7 +163,7 @@ const pages = {
           .map((p) =>
             line(
               tile("check", 3),
-              `${auto(p.name)}<br><small>يوم ${date(p.day)} من ${walletName(p.wallet_id)}</small>`,
+              `${auto(p.name)}<br><small>${p.wallet_id ? `يوم ${date(p.day)} من ${walletName(p.wallet_id)}` : "اتدفع من غير خصم"}</small>`,
               money(p.amount) + btn("غيّر", "changePayment", "plain", p.id),
             ),
           )
@@ -257,7 +257,7 @@ const pages = {
         btn("+ هدف", "goal", "soft"),
       ) +
       savingsAdvisorCard() +
-      "<small>التحويش بيحجز الفلوس من المتاح، وبتفضل في حسابك. لو أجّلت هدف الشهر ده مش هيتخصم من المتاح لحد ما تشغّله تاني.</small></div>"
+      "<small>التحويش بيحجز الفلوس من المتاح، وبتفضل في حسابك. لو أجّلت هدف، مش هيتخصم من المتاح لآخر الشهر ده بس، وبيرجع لوحده الشهر الجاي.</small></div>"
     );
   },
 
@@ -408,16 +408,15 @@ function renderSavingsPlanBody(minDailyPiasters) {
       items
         .filter((x) => x.gap > 0)
         .map(({ g, alloc, gap }) => {
-          const nextMonth = g.plan + gap;
-          const spread =
-            g.due && g.months_left && g.months_left > 1
-              ? Math.ceil(Math.max(0, g.left - alloc) / ((g.months_left - 1) * 100)) * 100
-              : null;
+          // هدف بميعاد: ده بالظبط اللي core.goals هيحسبه الشهر الجاي. من غير ميعاد: التحويشة ثابتة والنقص فوقها
+          const rest = Math.max(0, g.left - alloc);
+          const nextMonth = g.months_left
+            ? Math.ceil(rest / (Math.max(1, g.months_left - 1) * 100)) * 100
+            : Math.min(rest, g.plan + gap);
           return (
             `<div class="plan-catchup-row">` +
             `<div class="grow"><strong>${auto(g.name)}</strong><br>` +
-            `<small>بدل ${money(g.plan)} ← <strong>${money(nextMonth)}</strong> الشهر الجاي` +
-            (spread !== null ? ` · أو ${money(spread)}/شهر على ${g.months_left - 1} شهور` : "") +
+            `<small>بدل ${money(g.plan)} ← <strong>${money(nextMonth)}</strong> ${g.months_left > 2 ? "كل شهر من الشهر الجاي" : "الشهر الجاي"}` +
             `</small></div>` +
             (alloc > 0
               ? btn(`حوّش ${num(alloc)}`, "savePlanGoal", "soft", `${g.id}:${alloc}`)
@@ -561,10 +560,18 @@ document.addEventListener("input", (e) => {
     return;
   }
   const amt = Math.round(p.val * 100);
-  if (g.due && g.months_left) {
-    const newPlan = Math.ceil((g.left + amt) / (g.months_left * 100)) * 100;
-    const diff = Math.max(0, newPlan - g.plan);
-    box.innerHTML = `السحبة دي هتزوّد تحويشة الشهر من ${money(g.plan)} إلى ${money(newPlan)} (+${money(diff)} / شهر).`;
+  if (amt > g.saved) {
+    box.innerHTML = `المتحوّش ${money(g.saved)} بس.`;
+  } else if (g.due && g.months_left) {
+    // نفس حساب core.goals بعد السحبة: السحب بينقّص المتحوّش، وبينقّص المتحوّش في الشهر ده كمان
+    const raw = Math.max(0, g.target - g.saved - g.spent + amt),
+      left = raw - (g.has_gold ? Math.min(raw, s.summary.stored) : 0),
+      month = Math.max(0, g.month - amt),
+      plan = Math.ceil((left + month) / (g.months_left * 100)) * 100,
+      need = g.paused ? 0 : Math.min(left, Math.max(0, plan - month));
+    box.innerHTML =
+      `بعد السحبة، الباقي عليك الشهر ده ${money(need)} بدل ${money(g.need)}` +
+      (plan === g.plan ? "." : `، وتحويشة كل شهر ${money(plan)} بدل ${money(g.plan)}.`);
   } else if (g.monthly) {
     const extraDays = Math.ceil((amt / g.monthly) * 30);
     box.innerHTML = `السحبة دي هتأخّر هدف «${esc(g.name)}» حوالي ${days(extraDays)} إضافية.`;
@@ -831,12 +838,13 @@ Object.assign(actions, {
   pay: (v) => {
     const [id, due] = v.split(" "),
       b = s.unpaid.find((x) => x.id === +id && x.due === due),
+      older = s.unpaid.filter((x) => x.id === b.id && x.due < due).length,
       from = s.wallets.map((w) => ({ id: w.id, name: walletOption(w) }));
     form(
       `دفعت ${esc(b.name)}؟`,
       field("المبلغ اللي اتدفع", "amount", b.amount / 100) +
         field("رسوم أو زيادة إضافية (اختياري)", "fee", "", 'inputmode="decimal" placeholder="0"') +
-        pick("من حساب", "wallet", from, b.wallet_id || wallet) +
+        pick("من حساب", "wallet", from, s.wallets.some((w) => w.id === b.wallet_id) ? b.wallet_id : wallet) +
         field("التاريخ", "day", s.today, `type="date" required max="${s.today}"`),
       "أيوه، دفعت",
       (f) =>
@@ -850,12 +858,33 @@ Object.assign(actions, {
               (r) => `اتدفع ${esc(b.name)} ${money(r.amount)} من ${walletName(+f.wallet)}`,
             ),
         ),
-      btn("لأ", "close"),
+      `<div class="paid-before"><small>دفعته قبل كده؟ اقفله من غير ما يتخصم من أي حساب.</small>` +
+        btn("دفعته قبل كده، من غير خصم", "paidBefore", "soft", v) +
+        (older ? btn(`هو وكل اللي قبله (${older + 1})، من غير خصم`, "paidBefore", "soft", v + " all") : "") +
+        `</div>` +
+        btn("لأ", "close"),
+    );
+  },
+  paidBefore: (v) => {
+    const [id, due, all] = v.split(" "),
+      list = s.unpaid.filter((x) => x.id === +id && (x.due === due || (all && x.due < due))),
+      dues = list.map((x) => x.due),
+      key = crypto.randomUUID();
+    return change(
+      "paid_before",
+      { id: key, bill_id: +id, dues },
+      `${esc(list[0].name)}: ${dues.length > 1 ? dues.length + " مواعيد اتقفلت" : "الميعاد اتقفل"} من غير خصم `,
+      () => api("undo_batch", { ids: dues.map((d) => key + "-" + d) }),
     );
   },
   changePayment: (id) => {
     const p = s.paid.find((x) => x.id === id);
     if (!p) throw Error("الدفعة مش في الشهر ده");
+    if (!p.wallet_id)
+      return popup(
+        esc(p.name),
+        `<p>متقفل من غير خصم من أي حساب.</p><span class="bad" role="alert"></span><div class="actions">${btn("رجّعه غير مدفوع", "unpay", "soft", id)}${btn("لأ", "close")}</div>`,
+      );
     form(
       `دفعة ${esc(p.name)}`,
       field("المبلغ اللي اتدفع", "amount", p.amount / 100) + pick("من حساب", "wallet", walletsWith(p.wallet_id), p.wallet_id),
@@ -874,6 +903,7 @@ Object.assign(actions, {
         field("المبلغ بالجنيه", "amount", b ? b.amount / 100 : "") +
         pick("بيتكرر", "every", Object.entries(repeats).map(([id, name]) => ({ id, name })), b?.every || "month") +
         field("أول ميعاد دفع", "due", b?.due || s.today, 'type="date" required') +
+        (b ? "" : "<small>اكتب أول ميعاد لسه ما دفعتوش. لو كتبت تاريخ قديم، كل ميعاد فات هيظهر «متأخر».</small>") +
         field("آخر ميعاد (اختياري، للأقساط)", "ends", b?.ends || "", 'type="date"') +
         pick("النوع", "cat", s.all_cats || s.cats, b?.cat_id || 7) +
         pick("الحساب الافتراضي", "wallet_id", wList, b?.wallet_id || ""),

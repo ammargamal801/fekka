@@ -451,12 +451,14 @@ function txMiniRow(r) {
             ? ["target", 2]
             : r.kind === "transfer"
               ? ["arrow-left-right", 1]
-              : ["plus", 3];
-  const title = r.kind === "expense" ? r.cat : r.label;
+              : r.kind === "paid"
+                ? ["check", 3]
+                : ["plus", 3];
+  const title = r.kind === "expense" ? r.cat : r.kind === "paid" ? r.bill : r.label;
   const sign = r.kind === "adjust" || r.kind === "debt" ? (r.amount < 0 ? "−" : "+") : miniSigns[r.kind] || "";
   return line(
     tile(...ic),
-    `${esc(title)}<br><small>${[r.note && r.note !== r.bill ? esc(r.note) : "", r.wallet ? esc(r.wallet) : ""].filter(Boolean).join(" · ") || esc(r.day)}</small>`,
+    `${esc(title)}<br><small>${[r.kind === "paid" ? r.label : "", r.note && r.note !== r.bill ? esc(r.note) : "", r.wallet ? esc(r.wallet) : ""].filter(Boolean).join(" · ") || esc(r.day)}</small>`,
     `<strong><bdi dir="ltr">${sign}${num(Math.abs(r.amount))}</bdi> ج.م</strong>`,
   );
 }
@@ -601,7 +603,7 @@ function walletForm(id) {
         : `<label>الرصيد دلوقتي (بالجنيه)<input name="balance" inputmode="decimal" placeholder="0"></label>`) +
       `<label class="check"><input type="checkbox" name="protected" ${prot ? "checked" : ""}><span>🔒 محفظة محمية (ممنوع اللمس — يسألك «متأكد؟» قبل أي صرف أو تحويل منها). حساب «ادخار» محمي لوحده</span></label>` +
       `<label class="check"><input type="checkbox" name="default_savings" ${defSav ? "checked" : ""}><span>⭐ خليها مكان التحويش الافتراضي</span></label>` +
-      "<small>فلوس «ادخار» والحسابات المحمية مش بتتحسب من المتاح للصرف. حسابات الدولار بيظهر جنبها ما يعادلها بالدولار.</small>",
+      "<small>فلوس «ادخار» والحسابات المحمية مش بتتحسب من المتاح للصرف. حساب التحويش الافتراضي بيتجمّد منه المتحوّش بس. حسابات الدولار بيظهر جنبها ما يعادلها بالدولار.</small>",
     w ? "احفظ" : "ضيف",
     async (v) => {
       await api("wallet", {
@@ -1017,7 +1019,7 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-do]");
   if (!el) return;
   // الضغطة التانية من دبل كليك ما تسجلش مصروف تاني
-  if (e.detail > 1 && ["spend", "instant", "pay", "saveNow"].includes(el.dataset.do)) return;
+  if (e.detail > 1 && ["spend", "instant", "pay", "paidBefore", "saveNow"].includes(el.dataset.do)) return;
   run(el.dataset.do, el.dataset.v, el);
 });
 
