@@ -278,7 +278,9 @@ const pages = {
           ? btn(d.kind === "owed" ? "استلام دفعة" : "سداد دفعة", "settleDebt", "soft", d.id) +
             btn("عدّل", "debt", "plain", d.id) +
             btn("اقفل", "closeDebt", "plain", d.id)
-          : btn("افتح تاني", "reopenDebt", "plain", d.id)) +
+          : d.left
+            ? btn("افتح تاني", "reopenDebt", "plain", d.id)
+            : "") +
         `</div></div>`
       );
     };
@@ -463,14 +465,11 @@ function saveForm(g, back, prefillAmount = null) {
   const toList = s.wallets.map((w) => ({
     id: w.id,
     name:
-      walletLabel(w) +
-      (isSavingsDefault(w.id) ? " ⭐ (الافتراضي)" : "") +
-      " · " +
-      plain(w.balance),
+      walletOption(w) + (isSavingsDefault(w.id) ? " ⭐ (الافتراضي)" : ""),
   }));
   const fromList = [
     { id: "", name: "لأ، الفلوس هناك بالفعل (حجز بدون تحويل)" },
-    ...s.wallets.map((w) => ({ id: w.id, name: walletLabel(w) + " · " + plain(w.balance) })),
+    ...s.wallets.map((w) => ({ id: w.id, name: walletOption(w) })),
   ];
   form(
     `حوّش في ${esc(g.name)}`,
@@ -755,8 +754,8 @@ Object.assign(actions, {
         : s.wallets.find((w) => w.id !== safeFrom)?.id) || s.wallets[0].id;
     form(
       "تحويل بين حساباتك",
-      pick("من", "from", s.wallets.map((w) => ({ id: w.id, name: walletLabel(w) + " · " + plain(w.balance) })), safeFrom) +
-        pick("إلى", "to", s.wallets.map((w) => ({ id: w.id, name: walletLabel(w) + " · " + plain(w.balance) })), defaultTo) +
+      pick("من", "from", s.wallets.map((w) => ({ id: w.id, name: walletOption(w) })), safeFrom) +
+        pick("إلى", "to", s.wallets.map((w) => ({ id: w.id, name: walletOption(w) })), defaultTo) +
         amountField +
         field("التاريخ", "day", s.today, `type="date" required max="${s.today}"`) +
         "<small>لو فيه رسوم تحويل، سجّلها كمصروف.</small>",
@@ -832,7 +831,7 @@ Object.assign(actions, {
   pay: (v) => {
     const [id, due] = v.split(" "),
       b = s.unpaid.find((x) => x.id === +id && x.due === due),
-      from = s.wallets.map((w) => ({ id: w.id, name: walletLabel(w) + " · " + plain(w.balance) }));
+      from = s.wallets.map((w) => ({ id: w.id, name: walletOption(w) }));
     form(
       `دفعت ${esc(b.name)}؟`,
       field("المبلغ اللي اتدفع", "amount", b.amount / 100) +
@@ -961,7 +960,7 @@ Object.assign(actions, {
   takeBack: (v) => saveForm(goalBy(v), true),
   payGoal: (v) => {
     const g = goalBy(v);
-    const wList = s.wallets.map((w) => ({ id: w.id, name: walletLabel(w) + " · " + plain(w.balance) }));
+    const wList = s.wallets.map((w) => ({ id: w.id, name: walletOption(w) }));
     form(
       `ادفع من ${esc(g.name)}`,
       `<p>المتحوّش ${money(g.saved)}</p>` +
@@ -1018,7 +1017,9 @@ Object.assign(actions, {
         field("التاريخ", "day", d?.day || s.today, `type="date" required max="${s.today}"`) +
         field("ملاحظة (اختياري)", "note", d?.note || "", 'dir="auto" maxlength="200"') +
         (d
-          ? ""
+          ? d.linked
+            ? "<small>المبلغ هيتعدّل في رصيد الحساب كمان.</small>"
+            : ""
           : pick("الفلوس دخلت/خرجت من حساب دلوقتي؟", "wallet_id", wList, "") +
             "<small>«أمانة معايا» بتتحجز تلقائيًا من المتاح للصرف عشان ما تتلخبطش بفلوسك.</small>"),
       d ? "احفظ" : "ضيف",

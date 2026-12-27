@@ -265,7 +265,7 @@ pages.report = () => {
         `<small>${versus(now.total, before.total)}${view.running && before.total ? "، لحد نفس اليوم" : ""}</small>` +
         line("", "الدخل", money(now.income)) +
         (view.running
-          ? line("", "معدل الصرف اليومي الفعلي", `${money(f.daily_avg)} / يوم`) +
+          ? line("", "معدل الصرف اليومي (من غير الالتزامات)", `${money(f.daily_avg)} / يوم`) +
             line("", "المتاح اليومي", `${money(f.free < 0 && f.free_before_goals > 0 ? f.per_day_before_goals : f.per_day)} / يوم`)
           : "") +
         (now.refunds ? line("", "مرتجعات (مخصومة من المصروف)", money(now.refunds)) : "") +
@@ -298,7 +298,7 @@ pages.report = () => {
               "الرصيد المتوقع آخر الشهر",
               `<strong class="${f.projected_end_balance < 0 ? "bad" : ""}">${money(f.projected_end_balance)}</strong>`,
             ) +
-            `<small>تقدير مبدئي بناءً على معدل صرفك اليومي الحالي.</small>`,
+            `<small>تقدير مبدئي بناءً على معدل صرفك اليومي من غير الالتزامات.</small>`,
         )
       : "") +
     (view.review

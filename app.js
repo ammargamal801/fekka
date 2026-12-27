@@ -111,7 +111,9 @@ const isProtected = (id) => {
     return w?.type === "savings";
   },
   isSavingsDefault = (id) => Boolean(s?.savings_wallet_id && s.savings_wallet_id === +id),
-  walletLabel = (w) => (isProtected(w.id) ? "🔒 " : "") + w.name;
+  walletLabel = (w) => (isProtected(w.id) ? "🔒 " : "") + w.name,
+  // القوايم ما ينفعش تتموّه زي باقي الأرقام، فالرصيد بيتشال منها خالص وقت الإخفاء
+  walletOption = (w) => walletLabel(w) + (privacy ? "" : " · " + plain(w.balance));
 
 function guardProtected(walletId, summaryHtml, onConfirm) {
   if (!isProtected(walletId)) return onConfirm();
@@ -356,7 +358,7 @@ function quick() {
     `<section class="quick">` +
     row(
       "<h2>سجّل مصروف</h2>",
-      `<select id="wallet" aria-label="الحساب">${options(s.wallets, wallet, (w) => walletLabel(w) + " · " + plain(w.balance))}</select>`,
+      `<select id="wallet" aria-label="الحساب">${options(s.wallets, wallet, walletOption)}</select>`,
     ) +
     `<div class="amount"><input id="amount" placeholder="0" aria-label="المبلغ" inputmode="decimal" autocomplete="off">` +
     `<button type="button" class="usd-btn${usdMode ? " on" : ""}" data-do="toggleUsd" aria-label="الإدخال بالدولار">$</button>` +
@@ -561,12 +563,17 @@ function form(title, fields, submit, onSave, after = "") {
     `<form autocomplete="off">${fields}<span class="bad" role="alert"></span><button class="primary">${submit}</button></form>${after}`,
   );
   const f = $("dialog form");
+  let sending = false; // Enter مرتين ورا بعض = طلب واحد
   f.onsubmit = async (e) => {
     e.preventDefault();
+    if (sending) return;
+    sending = true;
     try {
       await onSave(Object.fromEntries(new FormData(f)));
     } catch (err) {
       complain(err);
+    } finally {
+      sending = false;
     }
   };
   f.querySelector("input, button").focus(); // من غير خانات، Enter بيأكد
@@ -576,7 +583,7 @@ const amountField = `<label>المبلغ بالجنيه<input name="amount" inpu
 
 function walletForm(id) {
   const w = s.wallets.find((x) => x.id === id);
-  const prot = w ? (s.protected_wallets || []).includes(w.id) || w.type === "savings" : false;
+  const prot = w ? (s.protected_wallets || []).includes(w.id) : false; // «ادخار» محمي من نوعه، فمش بيتعلّم هنا
   const defSav = w ? isSavingsDefault(w.id) : false;
   form(
     w ? "عدّل الحساب" : "حساب جديد",
@@ -592,9 +599,9 @@ function walletForm(id) {
       (w
         ? ""
         : `<label>الرصيد دلوقتي (بالجنيه)<input name="balance" inputmode="decimal" placeholder="0"></label>`) +
-      `<label class="check"><input type="checkbox" name="protected" ${prot ? "checked" : ""}><span>🔒 محفظة محمية (ممنوع اللمس — يسألك «متأكد؟» قبل أي صرف أو تحويل منها)</span></label>` +
+      `<label class="check"><input type="checkbox" name="protected" ${prot ? "checked" : ""}><span>🔒 محفظة محمية (ممنوع اللمس — يسألك «متأكد؟» قبل أي صرف أو تحويل منها). حساب «ادخار» محمي لوحده</span></label>` +
       `<label class="check"><input type="checkbox" name="default_savings" ${defSav ? "checked" : ""}><span>⭐ خليها مكان التحويش الافتراضي</span></label>` +
-      "<small>فلوس «ادخار» مش بتتحسب من المتاح للصرف. حسابات الدولار بيظهر جنبها ما يعادلها بالدولار.</small>",
+      "<small>فلوس «ادخار» والحسابات المحمية مش بتتحسب من المتاح للصرف. حسابات الدولار بيظهر جنبها ما يعادلها بالدولار.</small>",
     w ? "احفظ" : "ضيف",
     async (v) => {
       await api("wallet", {
@@ -701,7 +708,9 @@ async function confirmSplit(body) {
     from = s.wallets.find((w) => w.id === (body.wallet_id || wallet)),
     cat = catBy(body.cat_id),
     left = from.balance - checked.amount,
-    prot = isProtected(from.id);
+    prot = isProtected(from.id),
+    exp_id = crypto.randomUUID(), // ثابتين للنافذة دي: لو الرد ضاع، المحاولة التانية ما تكررش
+    debt_tx_id = crypto.randomUUID();
   form(
     prot ? "🔒 تأكيد قسمة من حساب محمي" : "تأكيد قسمة المصروف",
     (prot
@@ -717,8 +726,6 @@ async function confirmSplit(body) {
         : ""),
     prot ? "أيوه، سجّل القسمة على مسؤوليتي" : "أيوه، سجّل القسمة",
     async () => {
-      const exp_id = crypto.randomUUID(),
-        debt_tx_id = crypto.randomUUID();
       const v = await api("split", { ...body, id: exp_id, debt_tx_id, wallet_id: from.id });
       modal.close();
       $("#amount").value = "";
@@ -752,6 +759,7 @@ function payYourselfFirst(openNeed, day, incomeAmount = 0) {
       `<p>الدخل اتسجّل! تحب تخصّص صدقة من الدخل؟</p>${chBlock}<div class="actions">${btn("تخطي", "close")}</div>`,
     );
   }
+  const ids = Object.fromEntries(openNeed.map((g) => [g.id, crypto.randomUUID()]));
   form(
     "حوّش قبل ما تصرف (Pay Yourself First)",
     `<p>الدخل اتسجّل! تحب تحجز تحويشة الشهر دلوقتي؟ (الإجمالي <strong>${money(total)}</strong>)</p>` +
@@ -767,7 +775,7 @@ function payYourselfFirst(openNeed, day, incomeAmount = 0) {
     async (f) => {
       const items = openNeed
         .filter((g) => f["g_" + g.id])
-        .map((g) => ({ id: crypto.randomUUID(), goal_id: g.id, amount: String(g.need / 100) }));
+        .map((g) => ({ id: ids[g.id], goal_id: g.id, amount: String(g.need / 100) }));
       if (!items.length) throw Error("اختار هدف واحد على الأقل");
       const res = await api("save_batch", { items, day });
       modal.close();
@@ -868,7 +876,7 @@ const actions = {
     popup(
       "المتاح اتحسب إزاي؟",
       line("", "كل الحسابات", money(f.wallets)) +
-        line("", "ناقص: المتحوّش والادخار", money(f.saved)) +
+        line("", "ناقص: المتحوّش والادخار والحسابات المحمية", money(f.saved)) +
         (f.held ? line("", "ناقص: أمانات معايا", money(f.held)) : "") +
         line("", "ناقص: التزامات لسه ما اتدفعتش", money(f.bills)) +
         "<hr>" +

@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = 5;
+  const VERSION = 6;
   const KEEP_BACKUPS = 15;
   const DB_KEY = "fekka_pwa_v5_db";
   const IDB_NAME = "fekka_pwa_v5";
@@ -37,7 +37,7 @@
     transfer: [["wallet_id", "to_id"], []],
     adjust: [["wallet_id"], []],
     save: [["goal_id"], []],
-    debt: [["wallet_id"], []],
+    debt: [["wallet_id"], ["debt_id"]],
     refund: [["wallet_id", "cat_id", "ref_id"], []],
   };
 
@@ -63,7 +63,7 @@
     "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
   ];
 
-  const LINKS = ["wallet_id", "to_id", "cat_id", "goal_id", "bill_id", "due", "ref_id"];
+  const LINKS = ["wallet_id", "to_id", "cat_id", "goal_id", "bill_id", "due", "ref_id", "debt_id"];
   const FIELDS = ["kind", "amount", "day", "note", ...LINKS];
 
   const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -402,6 +402,7 @@
       bill_id: t.bill_id === null || t.bill_id === undefined ? null : Number(t.bill_id),
       due: t.due || null,
       ref_id: t.ref_id || null,
+      debt_id: t.debt_id === null || t.debt_id === undefined ? null : Number(t.debt_id),
       deleted: Number(t.deleted || 0),
     }));
     const maxId = (arr) => arr.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
@@ -533,11 +534,33 @@
         });
     }
 
+    const debtSign = (kind) => (kind === "owed" ? -1 : 1);
+
+    // المدفوع محسوب من الحركات المربوطة. paid المتخزّن للسداد اللي من غير حساب بس.
+    function debtRows() {
+      return db.debts.map((d) => {
+        const sign = debtSign(d.kind), mine = db.tx.filter((t) => t.debt_id === d.id);
+        const settled = mine
+          .filter((t) => !t.deleted && t.amount * sign < 0)
+          .reduce((a, t) => a + Math.abs(t.amount), 0);
+        const left = d.amount - d.paid - settled;
+        return {
+          ...d, paid: d.paid + settled, left, closed: d.closed || left === 0 ? 1 : 0,
+          linked: mine.length > 0, settled, gone: mine.some((t) => t.deleted && t.amount * sign > 0),
+        };
+      });
+    }
+
     function debts(closed = false) {
-      return db.debts
-        .filter((d) => !d.closed || closed)
-        .sort((a, b) => a.closed - b.closed || a.kind.localeCompare(b.kind) || a.id - b.id)
-        .map((d) => ({ ...d, left: d.amount - d.paid }));
+      return debtRows()
+        .filter((d) => !d.gone && (closed || !d.closed))
+        .sort((a, b) => a.closed - b.closed || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
+    }
+
+    function debtBy(id) {
+      const d = debts(true).find((x) => x.id === id);
+      if (!d) fail("السجل مش موجود");
+      return d;
     }
 
     function paidSet() {
@@ -607,8 +630,9 @@
 
     function setAside(dayIso) {
       const money = balances();
+      const locked = protectedIds();
       const savings = db.wallets
-        .filter((w) => w.type === "savings")
+        .filter((w) => w.type === "savings" || locked.includes(w.id))
         .reduce((a, w) => a + money[w.id], 0);
       const goalsSaved = goals(dayIso).reduce((a, g) => a + g.saved, 0);
       return Math.max(savings, goalsSaved);
@@ -738,7 +762,13 @@
       const days_passed = Math.max(1, Math.min(days_total, diffDays(start, dayIso) + 1));
       const days_left = diffDays(dayIso, end) + 1;
       const spent_month = report(dayIso).total;
-      const daily_avg = Math.floor(spent_month / days_passed);
+      // الالتزامات المدفوعة بره المعدل: بتتدفع مرة، ومخصومة لوحدها في «التزامات متبقية»
+      const billTx = new Set(db.tx.filter((t) => t.bill_id !== null).map((t) => t.id));
+      const bills_paid = db.tx
+        .filter((t) => !t.deleted && t.day >= start && t.day <= end)
+        .reduce((a, t) => a + (t.kind === "expense" && t.bill_id !== null ? t.amount
+          : t.kind === "refund" && billTx.has(t.ref_id) ? -t.amount : 0), 0);
+      const daily_avg = Math.floor(Math.max(0, spent_month - bills_paid) / days_passed);
       const projected_spend = daily_avg * Math.max(0, days_left - 1);
       return {
         wallets: walletsSum,
@@ -895,6 +925,10 @@
       try {
         const out = fn();
         if (goals(getToday(), true).some((g) => g.saved < 0)) fail("المتحوّش في الهدف مش مكفّي");
+        for (const d of debtRows()) {
+          if (d.gone && d.settled) fail("فيه سداد مربوط بالدين ده. امسح السداد الأول، أو رجّع الدين الأول");
+          if (d.left < 0) fail("المبلغ أقل من اللي اتسدّد");
+        }
         return out;
       } catch (e) {
         db = snap;
@@ -1196,25 +1230,25 @@
         if (day > getToday()) fail("التاريخ لسه ما جاش");
         if (!hasRow("wallets", v.wallet_id)) fail("الحساب مش موجود");
         if (!hasRow("cats", v.cat_id)) fail("الفئة مش موجودة");
-        if (db.tx.some((t) => t.id === v.id)) return {};
+        if (db.tx.some((t) => t.id === v.id)) {
+          const old = getTx(v.debt_tx_id);
+          return { exp_id: v.id, debt_tx_id: v.debt_tx_id, debt_id: old.debt_id, my_share: getTx(v.id).amount, owed: -old.amount };
+        }
         const owed = total - myShare;
         return atomic(() => {
           db.tx.push({ id: v.id, kind: "expense", amount: myShare, day, note: note || `قسمة مع ${person}`, wallet_id: v.wallet_id, to_id: null, cat_id: v.cat_id, goal_id: null, bill_id: null, due: null, ref_id: null, deleted: 0 });
           const debt_id = nextId("debts");
           db.debts.push({ id: debt_id, person, kind: "owed", amount: owed, paid: 0, day, note: note ? `قسمة: ${note}` : "قسمة مصروف", closed: 0 });
-          db.tx.push({ id: v.debt_tx_id, kind: "debt", amount: -owed, day, note: `ليّ عند حد: ${person}` + (note ? ` · ${note}` : ""), wallet_id: v.wallet_id, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, deleted: 0 });
+          db.tx.push({ id: v.debt_tx_id, kind: "debt", amount: -owed, day, note: `ليّ عند حد: ${person}` + (note ? ` · ${note}` : ""), wallet_id: v.wallet_id, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, debt_id, deleted: 0 });
           return { exp_id: v.id, debt_tx_id: v.debt_tx_id, debt_id, my_share: myShare, owed };
         });
       },
       undo_split: (v) => {
-        const d = db.debts.find((x) => x.id === v.debt_id);
-        if (!d) fail("سجل المستحق مش موجود");
-        if (d.paid > 0) fail("ما ينفعش التراجع بعد سداد جزء من المستحق");
+        if (debtBy(v.debt_id).paid > 0) fail("ما ينفعش التراجع بعد سداد جزء من المستحق");
         atomic(() => {
           for (const t of db.tx) {
             if (t.id === v.exp_id || t.id === v.debt_tx_id) t.deleted = 1;
           }
-          db.debts = db.debts.filter((x) => x.id !== v.debt_id);
         });
       },
       refund: (v) => {
@@ -1366,8 +1400,9 @@
         atomic(() => {
           for (const [txId, goalId, amount] of parsed) {
             if (!hasRow("goals", goalId)) fail("الهدف مش موجود");
-            if (db.tx.some((t) => t.id === txId)) continue;
-            db.tx.push({ id: txId, kind: "save", amount, day, note: "", wallet_id: null, to_id: null, cat_id: null, goal_id: goalId, bill_id: null, due: null, ref_id: null, deleted: 0 });
+            if (!db.tx.some((t) => t.id === txId)) {
+              db.tx.push({ id: txId, kind: "save", amount, day, note: "", wallet_id: null, to_id: null, cat_id: null, goal_id: goalId, bill_id: null, due: null, ref_id: null, deleted: 0 });
+            }
             ids.push(txId);
             total += amount;
           }
@@ -1433,39 +1468,41 @@
             if (db.tx.some((t) => t.id === v.id)) return;
             if (!hasRow("wallets", wid)) fail("الحساب مش موجود");
           }
-          db.debts.push({ id: nextId("debts"), person, kind: v.kind, amount, paid: 0, day, note, closed: 0 });
+          const debt_id = nextId("debts");
+          db.debts.push({ id: debt_id, person, kind: v.kind, amount, paid: 0, day, note, closed: 0 });
           if (wid !== null) {
-            const signed = (v.kind === "trust" || v.kind === "owe") ? amount : -amount;
+            const signed = debtSign(v.kind) * amount;
             const txNote = `${DEBT_KINDS[v.kind]}: ${person}` + (note ? ` · ${note}` : "");
-            db.tx.push({ id: v.id, kind: "debt", amount: signed, day, note: txNote, wallet_id: wid, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, deleted: 0 });
+            db.tx.push({ id: v.id, kind: "debt", amount: signed, day, note: txNote, wallet_id: wid, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, debt_id, deleted: 0 });
           }
           return;
         }
-        const d = db.debts.find((x) => x.id === v.debt_id);
-        if (!d) fail("السجل مش موجود");
-        if (amount < d.paid) fail("المبلغ أقل من اللي اتسدّد بالفعل");
-        Object.assign(d, { person, kind: v.kind, amount, day, note, closed: d.paid === amount ? 1 : d.closed });
+        const old = debtBy(v.debt_id), sign = debtSign(v.kind);
+        if (amount < old.paid) fail("المبلغ أقل من اللي اتسدّد بالفعل");
+        if (old.linked && v.kind !== old.kind) fail("النوع ما بيتغيرش بعد ما اتسجّل على حساب. امسحه واعمل واحد جديد");
+        atomic(() => {
+          Object.assign(db.debts.find((x) => x.id === v.debt_id), { person, kind: v.kind, amount, day, note });
+          for (const t of db.tx) {
+            if (t.debt_id === v.debt_id && !t.deleted && t.amount * sign > 0) Object.assign(t, { amount: sign * amount, day });
+          }
+        });
       },
       settle_debt: (v) => {
         const day = checkDay(v.day || getToday());
         if (day > getToday()) fail("التاريخ لسه ما جاش");
-        const d = db.debts.find((x) => x.id === v.debt_id);
-        if (!d) fail("السجل مش موجود");
+        const d = debtBy(v.debt_id);
         const amount = parseExpr(v.amount);
-        const left = d.amount - d.paid;
-        if (!(amount > 0 && amount <= left)) fail("المبلغ أكبر من الباقي أو مش صحيح");
         const wid = v.wallet_id ? Number(v.wallet_id) : null;
         if (wid !== null) {
           if (!v.id) fail("رقم العملية ناقص");
           if (db.tx.some((t) => t.id === v.id)) return { amount };
           if (!hasRow("wallets", wid)) fail("الحساب مش موجود");
         }
-        d.paid += amount;
-        d.closed = d.paid === d.amount ? 1 : 0;
-        if (wid !== null) {
-          const signed = d.kind === "owed" ? amount : -amount;
-          db.tx.push({ id: v.id, kind: "debt", amount: signed, day, note: `سداد: ${d.person}`, wallet_id: wid, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, deleted: 0 });
-        }
+        if (!(amount > 0 && amount <= d.left)) fail("المبلغ أكبر من الباقي أو مش صحيح");
+        atomic(() => {
+          if (wid === null) db.debts.find((x) => x.id === d.id).paid += amount;
+          else db.tx.push({ id: v.id, kind: "debt", amount: -debtSign(d.kind) * amount, day, note: `سداد: ${d.person}`, wallet_id: wid, to_id: null, cat_id: null, goal_id: null, bill_id: null, due: null, ref_id: null, debt_id: d.id, deleted: 0 });
+        });
         return { amount };
       },
       close_debt: (v) => {
@@ -1487,7 +1524,12 @@
         }
         t.note = String(t.note || "").trim();
         validateTx(t, v.id);
-        atomic(() => Object.assign(old, t));
+        atomic(() => {
+          Object.assign(old, t);
+          const d = t.debt_id && db.debts.find((x) => x.id === t.debt_id);
+          // الحركة اللي فتحت الدين: مبلغه وتاريخه منها
+          if (d && t.amount * debtSign(d.kind) > 0) Object.assign(d, { amount: Math.abs(t.amount), day: t.day });
+        });
       },
       link: (v) => ACTIONS.edit_tx({ id: v.id, bill_id: v.bill_id, due: v.due }),
       add_shortcut: (v) => {
