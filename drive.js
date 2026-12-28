@@ -1,13 +1,14 @@
 // Access tokens stay in this page's memory. Drive stores immutable, private appData batches.
 const Drive=(()=>{
- const prefix="fekka-drive-",key=prefix+"client", uid=()=>crypto.randomUUID();
- let access="",expires=0,account="",email="",working=false,timer,scheduled=false,tokenClient,
- status="مش متصل",cache=new Map(),resolution=null,denied=false;
+ // معرّف التطبيق عند جوجل. مش سر: بيشتغل من عناوين فكّة المسجّلة بس
+ const clientId="192055303352-hrq2i76g8d90b5tuojsr1kbus15h84h6.apps.googleusercontent.com";
+ const prefix="fekka-drive-",mailKey=prefix+"email",waiting="افتح القفل لتكملة الربط", uid=()=>crypto.randomUUID();
+ let access="",expires=0,account="",working=false,timer,scheduled=false,tokenClient,
+ idle="مش متصل",status=idle,cache=new Map(),resolution=null,denied=false;
  const uri="https://www.googleapis.com/drive/v3/files";
  const online=()=>Boolean(access)&&Date.now()<expires;
  const allowed=()=>!demoEngine&&!DeviceLock.locked();
- const last=()=>localStorage.getItem(prefix+"last");
- const client=()=>localStorage.getItem(key)||"";
+ const mail=()=>localStorage.getItem(mailKey)||"";
  function message(text){
    status=text;
    document.querySelectorAll(".drive-status").forEach(el=>el.textContent=status);
@@ -15,52 +16,57 @@ const Drive=(()=>{
    if(badge){badge.textContent=denied||resolution?"☁ !":"☁";badge.title=status;badge.setAttribute("aria-label","Google Drive · "+status);badge.classList.toggle("connected",online()&&!denied)}
  }
  function badge(){return demoEngine?"":btn("☁","drivePanel","drive-icon"+(online()&&!denied?" connected":""))}
+ // بعد أول دخول بنفتكر الإيميل بس، عشان جوجل ما تسألش عنه كل مرة. مفتاح الدخول نفسه ما بيتحفظش.
  function cardBody(){
-   return '<div class="drive-state"><b class="drive-status">'+esc(status)+'</b><small>'+esc(email||"المزامنة اختيارية")+'</small></div>'+
-   (last()?'<small>آخر مزامنة ناجحة '+esc(new Date(Number(last())).toLocaleString("ar-EG-u-nu-latn"))+'</small>':"")+
-   '<div class="actions">'+(online()?btn("زامن دلوقتي","driveSync","primary")+btn("قطع الاتصال","driveStop"):btn(client()?"تسجيل الدخول بجوجل":"إعداد Google Drive","drivePanel","soft"))+'</div>';
+   const connected=online(),who=mail();
+   return who?'<div class="drive-state"><b dir="ltr">'+esc(who)+'</b><small class="drive-status">'+esc(status)+'</small></div><div class="actions">'+
+     (connected?btn("زامن دلوقتي","driveSync","soft"):btn("جدّد الدخول","driveLogin","primary"))+btn("خروج","driveStop","plain")+'</div>':
+     '<p>سجّل بنفس الإيميل على اللاب والموبايل، وبياناتك تظهر على الاتنين.</p>'+btn("سجّل بحساب Google","driveLogin","primary")+'<small class="drive-status">'+(status===idle?"":esc(status))+'</small>';
  }
  function panel(){
    if(!allowed())return;
-   popup("Google Drive",'<p>استخدم نفس حساب Google ونفس معرّف التطبيق على الجهازين. التغييرات بتتحفظ على جهازك الأول وبعدين في مساحة التطبيق الخاصة على Drive. مفيش مشاركة عامة.</p>'+
-   '<p class="drive-status">'+esc(status)+'</p>'+
-   (online()?cardBody():'<label>معرّف الويب من Google Cloud<input id="client-id" dir="ltr" autocomplete="off" placeholder="…apps.googleusercontent.com" value="'+esc(client())+'"></label><small>المصدر المطلوب في Google Cloud</small><p dir="ltr">'+esc(location.origin)+'</p><p class="actions">'+btn("تجهيز تسجيل الدخول","drivePrepare","soft")+'</p>')+
-   '<div id="drive-controls"></div><p class="bad" role="alert"></p>');
+   popup("حساب Google",(online()&&resolution?"":cardBody())+'<div id="drive-controls"></div>');
    if(online()&&resolution)showChoice();
-   if(!online()&&client())prepare();
  }
  async function prepare(){
-   const field=$("#client-id"); if(!field)return;
-   const id=field.value.trim();
-   if(!/^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id))return complain(Error("اكتب Client ID من نوع Web application"));
-   localStorage.setItem(key,id);
-   const controls=$("#drive-controls");
-   controls.textContent="جاري تجهيز Google…";
-   try{
-    if(!window.google?.accounts?.oauth2)await new Promise((resolve,reject)=>{
-      const script=document.createElement("script");
-      script.src="https://accounts.google.com/gsi/client";script.async=true;
-      script.onerror=reject;script.onload=resolve;document.head.append(script);
-    });
-    tokenClient=google.accounts.oauth2.initTokenClient({
-      client_id:id,scope:"openid email https://www.googleapis.com/auth/drive.appdata",include_granted_scopes:false,
-      error_callback:()=>message("تسجيل الدخول ما اكتملش"),
-      callback:async r=>{
-       if(!r.access_token||r.error)return message("محتاج توافق على صلاحية ملفات فكّة");
-       access=r.access_token; expires=Date.now()+Number(r.expires_in)*1000-30000;
-       try{
-        const user=await request("https://openidconnect.googleapis.com/v1/userinfo");
-        if(!user.sub)throw Error("تعذّر التحقق من حساب Google");
-        account=user.sub;email=user.email||"";
-        if(!allowed()){message("افتح القفل لتكملة الربط");return}
-        message("متصل · "+email);panel();await runSync(true);
-       }catch(e){stop();message(e.message)}
-      }
-    });
-    controls.innerHTML=btn("المتابعة بحساب Google","driveLogin","primary");
-   }catch{controls.textContent="ما قدرناش نفتح Google. راجع الإنترنت وحاول تاني."}
+   if(tokenClient)return;
+   if(!window.google?.accounts?.oauth2)await new Promise((resolve,reject)=>{
+     const script=document.createElement("script");
+     script.src="https://accounts.google.com/gsi/client";script.async=true;
+     script.onerror=()=>{script.remove();reject()};script.onload=resolve;document.head.append(script);
+   });
+   tokenClient=google.accounts.oauth2.initTokenClient({
+     client_id:clientId,scope:"openid email https://www.googleapis.com/auth/drive.appdata",include_granted_scopes:false,
+     // المتصفح ممكن يمنع نافذة جوجل أول مرة لو تحميلها اتأخر. الضغطة التانية بتفتحها على طول
+     error_callback:e=>{message(e?.type==="popup_failed_to_open"?"اضغط مرة كمان عشان نفتح جوجل":"تسجيل الدخول ما اكتملش");panel()},
+     callback:async r=>{
+      if(!r.access_token||r.error){message("لازم توافق على صلاحية ملفات فكّة");return panel()}
+      access=r.access_token; expires=Date.now()+Number(r.expires_in)*1000-30000;
+      try{
+       const user=await request("https://openidconnect.googleapis.com/v1/userinfo");
+       if(!user.sub)throw Error("تعذّر التحقق من حساب Google");
+       account=user.sub;localStorage.setItem(mailKey,user.email||"Google");
+       if(!allowed()){message(waiting);return}
+       await syncNow();
+      }catch(e){stop();message(e.message);panel()}
+     }
+   });
  }
- function stop(){access="";expires=0;email=account="";cache.clear();resolution=null;clearTimeout(timer);message("الاتصال متوقف · بيانات الجهاز محفوظة")}
+ async function login(){
+   if(!allowed())return;
+   try{await prepare()}catch{message("ما قدرناش نفتح Google. راجع الإنترنت وحاول تاني");return panel()}
+   const who=mail();
+   tokenClient.requestAccessToken(who.includes("@")?{prompt:"",login_hint:who}:{prompt:"select_account"});
+ }
+ // مزامنة بطلب من المستخدم: لو محتاجة اختيار نفتحه، غير كده سطر صغير بالنتيجة
+ async function syncNow(){
+   if(modal.open)modal.close();
+   await runSync(true);
+   if(resolution)return panel();
+   if(!$("#amount")?.value&&!DeviceLock.locked())render();
+   toast(status,null);
+ }
+ function stop(){access="";expires=0;account="";cache.clear();resolution=null;clearTimeout(timer);message("الدخول خلص · بياناتك محفوظة على الجهاز")}
  async function request(url,options={}){
    if(!online())throw Error("جدّد تسجيل الدخول بجوجل");
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
@@ -101,6 +107,7 @@ const Drive=(()=>{
     const r=await fetch("/api/"+name,{method:"POST",headers:{"X-Fekka":token},body:JSON.stringify(body)});
     const v=await r.json();if(!r.ok)throw Error(v.error);return v;
  }
+ const names={tx:"عملية",wallets:"حساب",cats:"نوع",goals:"هدف",bills:"التزام",shortcuts:"اختصار",stored:"مدخرات",debts:"أمانة أو دين",settings:"إعداد"};
  function describe(x){
    if(!x||x.deleted)return "محذوف";
    const walletName=s.wallets.find(w=>w.id===x.wallet_id)?.name;
@@ -112,13 +119,12 @@ const Drive=(()=>{
    const {local,log,conflicts}=resolution;
    const area=$("#drive-controls");if(!area)return;
    if(!conflicts){
-     const incoming=[...FekkaMerge.heads(log)].filter(([k,v])=>k.startsWith("tx:")&&[...v.values()].some(t=>t&&!t.deleted)).length;
-     area.innerHTML='<hr><b>أول ربط</b><p>على الجهاز '+local.data.tx.filter(t=>!t.deleted).length+' عملية · على Drive '+incoming+'</p>'+
-       (!log.length?btn("رفع بيانات الجهاز لأول مرة","driveFirst","primary","merge"):
-       (!local.data.wallets.length?btn("تنزيل بياناتي من Drive","driveFirst","primary","pull"):
-       '<p>لو سجلت عمليات مختلفة على الجهازين اختار الدمج. لو بيانات الجهاز تجريبية، تنزيل Drive هيستبدلها بعد نسخة محلية.</p>'+btn("دمج ومراجعة الاختلافات","driveFirst","primary","merge")+btn("استبدال بيانات الجهاز بنسخة Drive","driveFirst","","pull")));
+     const remote=FekkaMerge.heads(log),only=local.data.tx.filter(t=>!t.deleted&&!remote.has("tx:"+t.id)).length;
+     area.innerHTML='<p>الجهاز ده عليه بيانات، وحسابك عليه بيانات.<br>'+(only?"<b>"+only+" عملية على الجهاز ده بس.</b>":"كل عمليات الجهاز ده موجودة في حسابك.")+'</p>'+
+       btn("استخدم بيانات حسابي","driveFirst",only?"":"primary","pull")+(only?"<small>العمليات اللي هنا بس مش هتظهر، وبناخد نسخة منها قبلها.</small>":"")+
+       btn("اجمع الاتنين","driveFirst",only?"primary":"","merge");
    }else{
-    area.innerHTML='<hr><b>اختار النسخة اللي تحتفظ بيها</b>'+conflicts.map((c,i)=>'<label>'+esc(c.key)+'<select required id="version'+i+'"><option value="">اختار…</option>'+c.candidates.map((v,j)=>'<option value="'+j+'">'+esc(describe(v))+'</option>').join('')+'</select></label>').join("")+btn("تأكيد الاختيارات","driveResolve","primary");
+    area.innerHTML='<b>اختار النسخة اللي تحتفظ بيها</b>'+conflicts.map((c,i)=>'<label>'+esc(names[c.key.split(":")[0]]||"بيان")+'<select required id="version'+i+'"><option value="">اختار…</option>'+c.candidates.map((v,j)=>'<option value="'+j+'">'+esc(describe(v))+'</option>').join('')+'</select></label>').join("")+btn("تأكيد الاختيارات","driveResolve","primary");
    }
  }
  async function integrate(ctx,mode,choices={}){
@@ -146,7 +152,6 @@ const Drive=(()=>{
     else window.dispatchEvent(new Event("fekka-refresh"));
  }
  function success(){
-   localStorage.setItem(prefix+"last",String(Date.now()));
    resolution=null;denied=false;message("متزامن · "+new Date().toLocaleTimeString("ar-EG-u-nu-latn",{hour:"2-digit",minute:"2-digit"}));
  }
  async function attempt(fn){
@@ -158,30 +163,35 @@ const Drive=(()=>{
    }finally{working=false;if(scheduled){scheduled=false;queue()}}
  }
  async function runSync(manual=false){
-    if(!allowed()||!account||working||status==="افتح القفل لتكملة الربط")return;
-    if(!online()){denied=true;message("جدّد تسجيل الدخول بجوجل");return}
+    if(!allowed()||!account||working||status===waiting)return;
+    if(!online()){denied=true;message("اضغط على ☁ لتجديد الدخول");return}
     if(resolution&&!manual)return;
     if(!navigator.onLine)return message("أوفلاين · مستني الإنترنت");
     const identity=account;
     await attempt(async()=>{
       const local=await bridge("sync_read");
       if(local.anchor&&local.anchor.account!==account){stop();throw Error("الجهاز مرتبط بحساب تاني. استخدم نفس الإيميل.")}
-      if(!local.anchor&&!manual)return message("كمّل أول ربط من الإعدادات");
       const log=await readLog(),ctx={local,log,account:identity};
-      if(!local.anchor){resolution=ctx;message("راجع أول ربط");showChoice();return}
+      if(!local.anchor){
+        const here=local.data.wallets.length;
+        if(!here&&!log.length)return message("تم الدخول · ضيف حساباتك وهتتحفظ لوحدها");
+        if(here&&log.length){resolution=ctx;denied=true;message("اختار نبدأ بأنهي بيانات");showChoice();return}
+        return integrate(ctx,here?"merge":"pull"); // ناحية واحدة بس فيها بيانات، فمفيش حاجة تتسأل
+      }
       await integrate(ctx,"merge");
     });
  }
  function queue(){
-    if(!client()||demoEngine)return;
-    if(!online())return message("محفوظ محليًا · جدّد الاتصال للمزامنة");
+    if(!mail()||demoEngine)return;
+    if(!online())return message("محفوظ على الجهاز · جدّد الدخول للمزامنة");
     if(working){scheduled=true;return}
     clearTimeout(timer);message("محفوظ محليًا · في انتظار المزامنة");
     timer=setTimeout(()=>runSync(),1400);
  }
  Object.assign(actions,{
-   drivePanel:panel,drivePrepare:prepare,driveLogin:()=>tokenClient?.requestAccessToken({prompt:"select_account"}),
-   driveSync:()=>{panel();return runSync(true)},driveStop:()=>{stop();modal.close();render()},
+   // السحابة: لو الدخول خلص بتجدده بضغطة واحدة
+   drivePanel:()=>mail()&&!online()?login():panel(),driveLogin:login,
+   driveSync:syncNow,driveStop:()=>{stop();localStorage.removeItem(mailKey);message(idle);modal.close();render()},
    driveFirst:mode=>resolution&&attempt(()=>integrate(resolution,mode)),
    driveResolve:()=>{
      const ctx=resolution;if(!ctx)return;
@@ -193,9 +203,9 @@ const Drive=(()=>{
  window.addEventListener("focus",()=>{if(!modal.open)runSync()});
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)runSync()});
  setInterval(()=>{if(!document.hidden)runSync()},60000);
- if(client())status="اضغط لتجديد الاتصال بجوجل";
+ if(mail()){status="اضغط على ☁ لتجديد الدخول";prepare().catch(()=>{})}
  function resume(){
-   if(account&&online()&&status==="افتح القفل لتكملة الربط"){message("متصل");panel();runSync(true)}
+   if(account&&online()&&status===waiting){message("متصل");syncNow()}
    else runSync();
  }
  return {queue,badge,cardBody,runSync,stop,resume};

@@ -358,7 +358,7 @@ function catForm(id) {
 }
 
 pages.settings = () =>
-  (demoEngine?"":'<div class="drive-settings">'+card("Google Drive",Drive.cardBody())+card("حماية زر العين",DeviceLock.body())+"</div>")+
+  (demoEngine?"":'<div class="drive-settings">'+card("حساب Google",Drive.cardBody())+card("حماية زر العين",DeviceLock.body())+"</div>")+
   `<div class="grid"><div class="stack">` +
     card("أدوات فكّة",(sessionStorage.getItem('fekka_saved')&&!demoEngine?'<p>آخر عملية محفوظة في الجلسة · '+esc(sessionStorage.getItem('fekka_saved'))+'</p>':'')+'<div class="actions">'+btn("فحص البيانات","checkData")+btn("الجديد في 7.0","releaseInfo")+'</div><hr>ثبّت الأنواع اللي بتستخدمها فوق<div id="favorites" class="actions">'+favs()+'</div>')+
     card(
@@ -394,7 +394,7 @@ pages.settings = () =>
   (s.pwa
     ? card(
         "نقل وحفظ بياناتك (الآيفون / iCloud)",
-      "<p>للمزامنة استخدم Google Drive. الاستيراد بيستبدل بيانات المتصفح ومفيش مزامنة تلقائية.</p>" +
+      "<p>الاستيراد بيستبدل بيانات الجهاز ده.</p>" +
           `<div class="actions">` +
           btn("حمّل نسخة احتياطية (JSON)", "exportJson", "primary") +
           btn("استبدال بملف من اللابتوب / iCloud", "pickImportJson", "soft") +

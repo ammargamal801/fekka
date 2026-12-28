@@ -564,7 +564,7 @@ function renderLanding(isFirst) {
     `<span class="land-pill">مجاني · يشتغل أوفلاين بعد التحميل · بدون حساب</span>` +
     `<h1>فكّة — عارف تقدر تصرف كام النهاردة؟</h1>` +
     `<p class="land-sub">بدل ما تتوه بين الكاش والفيزا والمحافظ الإلكترونية، فكّة بيجمع حساباتك في مكان واحد ويحسبلك المتاح للصرف فعليًا بعد الالتزامات والتحويش والأمانات.</p>` +
-    `<div class="land-ctas">${heroCta}${isFirst?btn("ربط Google Drive","drivePanel","soft"):""}${isFirst?btn("جرّب ببيانات وهمية","startDemo","soft"):""}${importCta}</div>` +
+    `<div class="land-ctas">${heroCta}${isFirst?btn("سجّل بحساب Google","driveLogin","soft"):""}${isFirst?btn("جرّب ببيانات وهمية","startDemo","soft"):""}${importCta}</div>` +
     `<div class="sample">مثال · ٥٬٠٠٠ رصيد − ١٬٥٠٠ التزامات − ٥٠٠ تحويش <strong>٣٬٠٠٠ ج.م متاح</strong></div>`+
     (s.pwa?'<p>للتثبيت على الآيفون من Safari اختار مشاركة ثم إضافة إلى الشاشة الرئيسية.</p>':'')+
     `</div><div class="phone-preview"><img src="./preview.png" alt="لقطة تجريبية للمتاح والإضافة السريعة"></div></section>` +

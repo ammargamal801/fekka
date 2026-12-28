@@ -91,7 +91,7 @@ const DeviceLock=(()=>{
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&!verifying)hide()});
  window.addEventListener("pagehide",hide);
  document.addEventListener("keydown",e=>{if(locked&&e.key!=="Enter"&&e.key!=="Tab")e.stopImmediatePropagation()},true);
- function body(){return '<p>زر العين بيخفي فورًا، وإظهار الحسابات محتاج تحقق الجهاز. القفل بيتفعّل كمان لو سيبت الشاشة. فعّله على كل جهاز لوحده واحتفظ بنسخة خارجية قبل التفعيل. ده قفل عرض فقط.</p>'+
+ function body(){return '<p>الأرقام ما تظهرش غير بالوش أو البصمة أو رقم الجهاز. بيخفيها بس، مش بيشفّرها.</p>'+
    (load()?btn("إيقاف بعد التحقق","disableDevice","soft"):supported()?btn("تفعيل قفل الجهاز","enrollDevice","primary"):"المتصفح مش بيدعم قفل الجهاز هنا.")}
  paint();
  return {body,locked:()=>locked};
