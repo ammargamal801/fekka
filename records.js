@@ -358,8 +358,9 @@ function catForm(id) {
 }
 
 pages.settings = () =>
+  (demoEngine?"":'<div class="drive-settings">'+card("Google Drive",Drive.cardBody())+card("حماية زر العين",DeviceLock.body())+"</div>")+
   `<div class="grid"><div class="stack">` +
-    card("أدوات فكّة",(sessionStorage.getItem('fekka_saved')&&!demoEngine?'<p>آخر عملية محفوظة في الجلسة · '+esc(sessionStorage.getItem('fekka_saved'))+'</p>':'')+'<div class="actions">'+btn("فحص البيانات","checkData")+btn("الجديد في 6.7","releaseInfo")+'</div><hr>ثبّت الأنواع اللي بتستخدمها فوق<div id="favorites" class="actions">'+favs()+'</div>')+
+    card("أدوات فكّة",(sessionStorage.getItem('fekka_saved')&&!demoEngine?'<p>آخر عملية محفوظة في الجلسة · '+esc(sessionStorage.getItem('fekka_saved'))+'</p>':'')+'<div class="actions">'+btn("فحص البيانات","checkData")+btn("الجديد في 7.0","releaseInfo")+'</div><hr>ثبّت الأنواع اللي بتستخدمها فوق<div id="favorites" class="actions">'+favs()+'</div>')+
     card(
     "النسخ الاحتياطية",
       `<p><small>نسخ على الجهاز نفسه. ${demoEngine?"وضع التجربة":backupMessage()}</small></p>` +
@@ -393,7 +394,7 @@ pages.settings = () =>
   (s.pwa
     ? card(
         "نقل وحفظ بياناتك (الآيفون / iCloud)",
-      "<p>سجّل على جهاز واحد. الاستيراد بيستبدل بيانات المتصفح ومفيش مزامنة تلقائية.</p>" +
+      "<p>للمزامنة استخدم Google Drive. الاستيراد بيستبدل بيانات المتصفح ومفيش مزامنة تلقائية.</p>" +
           `<div class="actions">` +
           btn("حمّل نسخة احتياطية (JSON)", "exportJson", "primary") +
           btn("استبدال بملف من اللابتوب / iCloud", "pickImportJson", "soft") +
@@ -529,7 +530,7 @@ Object.assign(actions, {
         `<span class="bad" role="alert"></span><div class="actions">${btn("رجّعها", "restoreNow", "primary", name)}${btn("لأ", "close")}</div>`,
     );
   },
-  restoreNow: (name) => change("restore", { name }, "النسخة رجعت"),
+  restoreNow: (name) => { Drive.stop(); return change("restore", { name }, "النسخة رجعت"); },
   exportCsv: async () => {
     const v = await api("export");
     toast(

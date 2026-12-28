@@ -1799,3 +1799,15 @@ body:has(#amount:focus) main{padding-bottom:75vh}
 .phone-preview img{display:block;border-radius:23px;width:100%}
 @media(max-width:780px){.land-hero{display:block}.phone-preview{margin-top:22px;max-width:212px}}
 @media(max-width:360px){.quick .cats button{font-size:12px}.quick:has(#amount:focus) .cats i{display:none}}
+
+.device-locked> :not(#device-screen){display:none!important}
+#device-screen{display:grid;min-height:100dvh;place-items:center;padding:20px;text-align:center;background:var(--bg)}
+#device-screen section{max-width:400px;line-height:2}
+#device-screen button,.drive-settings button{margin-top:12px}
+.drive-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:var(--gap);margin-bottom:var(--gap)}
+.drive-state,.drive-status{overflow-wrap:anywhere;display:grid;gap:6px}
+.drive-icon{font-size:19px;position:relative}
+.drive-icon.connected::after{content:'';width:8px;height:8px;background:var(--accent);position:absolute;border-radius:50%;top:4px;right:4px}
+#drive-controls{display:grid;gap:10px}
+dialog #client-id{width:100%}
+@media(max-width:480px){header .actions .drive-icon{width:34px;height:36px;font-size:17px;padding:0}header .actions{gap:3px}header h1{font-size:16px}}

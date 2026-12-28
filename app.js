@@ -22,6 +22,7 @@ async function api(name, body = {}) {
     const params={ ...body, view: { page, ...ask } };
     const v=demoEngine?await demoEngine.call(name,params):await window.FEKKA_LOCAL(name,params);
 
+    if (!["state","check","health","fetch_rates","export","export_json","dark"].includes(name))Drive.queue();
     s = v.state;
     view = v.view;
     return v;
@@ -38,6 +39,7 @@ async function api(name, body = {}) {
   }
   const v = await r.json();
   if (!r.ok) throw Object.assign(Error(v.error), { answered: true });
+  if (!["state","check","health","fetch_rates","export","export_json","dark"].includes(name))Drive.queue();
   s = v.state;
   view = v.view;
   return v;
@@ -267,6 +269,7 @@ function render() {
   );
   $("main").innerHTML =
     (demoEngine?'<div class="demo-flag">بيانات تجريبية · مش بتتحفظ '+btn("إنهاء التجربة","exitDemo")+'</div>':'')+    `<header><div><h1>${nav.find((n) => n[0] === page)[1]}</h1><small>${day}</small></div><div class="actions">` +
+    Drive.badge()+
     `<button type="button" data-do="privacy" aria-label="إخفاء أو إظهار الأرقام (Ctrl+H)">${icon(privacy ? "eye-off" : "eye")}</button>` +
     `<button type="button" data-do="dark" aria-label="الوضع الغامق أو الفاتح">${icon(s.dark ? "sun" : "moon")}</button>` +
     btn(icon("plus") + " سجّل دخل", "income", "soft") +
@@ -561,7 +564,7 @@ function renderLanding(isFirst) {
     `<span class="land-pill">مجاني · يشتغل أوفلاين بعد التحميل · بدون حساب</span>` +
     `<h1>فكّة — عارف تقدر تصرف كام النهاردة؟</h1>` +
     `<p class="land-sub">بدل ما تتوه بين الكاش والفيزا والمحافظ الإلكترونية، فكّة بيجمع حساباتك في مكان واحد ويحسبلك المتاح للصرف فعليًا بعد الالتزامات والتحويش والأمانات.</p>` +
-    `<div class="land-ctas">${heroCta}${isFirst?btn("جرّب ببيانات وهمية","startDemo","soft"):""}${importCta}</div>` +
+    `<div class="land-ctas">${heroCta}${isFirst?btn("ربط Google Drive","drivePanel","soft"):""}${isFirst?btn("جرّب ببيانات وهمية","startDemo","soft"):""}${importCta}</div>` +
     `<div class="sample">مثال · ٥٬٠٠٠ رصيد − ١٬٥٠٠ التزامات − ٥٠٠ تحويش <strong>٣٬٠٠٠ ج.م متاح</strong></div>`+
     (s.pwa?'<p>للتثبيت على الآيفون من Safari اختار مشاركة ثم إضافة إلى الشاشة الرئيسية.</p>':'')+
     `</div><div class="phone-preview"><img src="./preview.png" alt="لقطة تجريبية للمتاح والإضافة السريعة"></div></section>` +
@@ -573,7 +576,7 @@ function renderLanding(isFirst) {
       )
       .join("") +
     `</div></div>` +
-    `<div class="land-privacy">${icon("lock")}<p>بياناتك المالية محفوظة على جهازك. تحديث أسعار العملات والدهب بيحتاج إنترنت. سجّل على جهاز واحد واحتفظ بنسخة JSON خارج الجهاز. الاستيراد بيستبدل البيانات.</p></div>`;
+    `<div class="land-privacy">${icon("lock")}<p>بياناتك المالية محفوظة على جهازك. تحديث أسعار العملات والدهب بيحتاج إنترنت. ربط Google Drive اختياري وبينقل البيانات المالية لمساحة التطبيق على حسابك. احتفظ بنسخة JSON منفصلة. الاستيراد بيستبدل البيانات.</p></div>`;
 }
 
 function renderStart() {
@@ -1193,13 +1196,14 @@ Object.assign(actions,{
   inspectChanges:()=>popup('آخر 100 تعديل',(view.edits||[]).map(e=>'<p>'+txSummary(e.before)+'<br>← '+txSummary(e.after)+'</p><hr>').join('')||'مفيش تعديلات من وقت التحديث.'),
   trash:()=>popup('المحذوفات',(view.trash||[]).map((t,i)=>line('',txSummary(t),btn('استرجاع','undelete','soft',i))).join('')||'السلة فاضية'),
   undelete:async i=>{const id=view.trash[i].id;await api('restore_tx',{id});modal.close();render();toast('رجّعنا العملية',null)},
-  releaseInfo:()=>popup('فكّة · 6.7','<p>حفظ متزامن بين التبويبات على نفس المتصفح، معاينة قبل الاستبدال، سلة محذوفات، سجل تعديل، وتسجيل أسرع على الموبايل.</p><hr><p>6.6 · صفحة التعريف والخصوصية</p><p>6.5 · تحسين أول تشغيل على الموبايل</p>'),
+  releaseInfo:()=>popup('فكّة · 7.0','<p>7.0 · مزامنة اختيارية عبر Google Drive وقفل الجهاز من الإعدادات.</p><p>6.7 · حفظ متزامن بين التبويبات على نفس المتصفح، معاينة قبل الاستبدال، سلة محذوفات، سجل تعديل، وتسجيل أسرع على الموبايل.</p><hr><p>6.6 · صفحة التعريف والخصوصية</p><p>6.5 · تحسين أول تشغيل على الموبايل</p>'),
   checkData:async()=>{
     const report=await api('health');
     popup('فحص البيانات',report.issues.map(esc).join('<br>')||'مفيش مشاكل في الفحوصات دي.'+'<br>عدد العمليات النشطة '+report.count+'<br>راجعنا تكرار المعرّفات وربط الحسابات والمبالغ والأرصدة السالبة.');
   },
   confirmImport:async()=>{
     if(!pendingImport||busy)return;
+    Drive.stop();
     busy=true;
     try{
       await api('import_json',pendingImport);
@@ -1219,7 +1223,7 @@ async function previewImport(txt){
     btn('إلغاء','close')+btn('استبدال البيانات','confirmImport','primary'));
 }
 window.addEventListener("fekka-refresh",async()=>{
-  if(!s||demoEngine||modal.open||busy||$('#amount')?.value||document.activeElement?.matches('input,textarea,select')&&document.activeElement.id!=='amount')return;
+  if(!s||demoEngine||DeviceLock.locked()||modal.open||busy||$('#amount')?.value||document.activeElement?.matches('input,textarea,select')&&document.activeElement.id!=='amount')return;
   try{await api("state");render()}catch(e){complain(e)}
 });
 function centerEntry(){

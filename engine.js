@@ -391,7 +391,7 @@
         stored: maxId(stored),
         debts: maxId(debts),
       },
-      wallets, cats, goals, bills, shortcuts, stored, debts, tx, settings,
+      wallets, cats, goals, bills, shortcuts, stored, debts, tx, settings, driveAnchor:d.driveAnchor||null,
     };
   }
 
@@ -403,7 +403,13 @@
     let backups = [];
     let idb = null;
 
-    const nextId = (tbl) => ++db.seq[tbl];
+    const nextId = (tbl) => {
+      if(!db.driveAnchor)return ++db.seq[tbl];
+      // Offline additions on the phone must not reuse the desktop row counter.
+      let n;
+      do {n=1_000_000+crypto.getRandomValues(new Uint32Array(1))[0]} while(db[tbl].some(row=>row.id===n));
+      return n;
+    };
     const dayNumber = (iso) => Number(iso.replace(/-/g, "")); // التأجيل متخزّن كآخر يوم فيه، عشان يخلص لوحده
     // تأجيل قديم من غير نهاية: ينتهي آخر الشهر ده
     const endOldPauses = () => {
@@ -1109,6 +1115,29 @@
     }
 
     const ACTIONS = {
+      sync_read: () => ({
+        data:Object.fromEntries(["wallets","cats","bills","goals","tx","debts","stored","shortcuts","settings"].map(k=>
+          [k,k==="settings"?Object.entries(db.settings).map(([key,value])=>({key,value:String(value)})):clone(db[k])])),
+        anchor:db.driveAnchor||null
+      }),
+      sync_check: v => {
+        const incoming=normalizeDb(v.data);
+        if(!incoming.wallets.length)fail("مفيش حسابات في النسخة دي");
+        atomic(()=>{
+          db=incoming;
+          for(const table of [db.wallets,db.cats])if(new Set(table.map(x=>x.name)).size!==table.length)fail("في اسم حساب أو نوع متكرر على الجهازين");
+          for(const t of db.tx)if(!t.deleted)validateTx(t,t.id);
+          buildState();
+        });
+      },
+      sync_apply: v=>{
+        if(db.driveAnchor&&db.driveAnchor.account!==v.anchor.account)fail("الجهاز مرتبط بإيميل تاني");
+        if(v.data){
+          takeSnapshot(true);
+          ACTIONS.sync_check(v);
+        }
+        db.driveAnchor=v.anchor;
+      },
       state: () => ({}),
       health: () => {
         const rows=db.tx.filter(t=>!t.deleted), ids=new Set(db.wallets.map(w=>w.id)), issues=[];
@@ -1617,7 +1646,7 @@
         if(!Number.isInteger(backup.version)||backup.version<1)fail("إصدار النسخة غير معروف");
         if (Number(backup.version || 0) > VERSION) fail("النسخة دي من برنامج أحدث");
         takeSnapshot(true);
-        db = normalizeDb(backup);
+        db = {...normalizeDb(backup),driveAnchor:null};
         if(ACTIONS.health().issues.length)fail("النسخة فيها مشكلة في الأرصدة أو الحسابات");
         endOldPauses();
       },
@@ -1749,7 +1778,7 @@
               }
               if (write) {
                 store.put(db,"db");
-                if (action==="init" || ["restore","import_json","backup_now"].includes(action))
+                if (action==="init" || action==="sync_apply" || ["restore","import_json","backup_now"].includes(action))
                   store.put(backups,"backups");
                 store.put(generation,"generation");
                 if(action!=="init")store.put(++revision,"revision");
@@ -1763,9 +1792,10 @@
       ? new BroadcastChannel("fekka-commits") : null;
     if(channel)channel.onmessage=()=>window.dispatchEvent(new Event("fekka-refresh"));
     async function call(action,payload={}) {
+      if(persistMode && action==="sync_check")fail("غير متاح");
       if(!Object.hasOwn(ACTIONS,action))fail("مش موجود");
       if(persistMode && action!=="fetch_rates")
-        return transact(action,payload,!["state","health","check","export","export_json"].includes(action));
+        return transact(action,payload,!["state","sync_read","health","check","export","export_json"].includes(action));
       const res=await ACTIONS[action](payload);
       return {...res,state:buildState(),view:buildView(payload.view||{})};
     }

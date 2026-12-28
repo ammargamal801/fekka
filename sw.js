@@ -1,4 +1,4 @@
-const CACHE = "fekka-pwa-v6-7";
+const CACHE = "fekka-pwa-v7-0";
 const ASSETS = [
   "./",
   "./index.html",
@@ -12,7 +12,7 @@ const ASSETS = [
   "./icon-512.png",
   "./icons.js",
   "./engine.js",
-  "./app.js",
+  "./app.js","./drive.js","./device.js","./ledger.js",
   "./pages.js",
   "./records.js",
 ];
