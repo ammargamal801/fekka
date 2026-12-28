@@ -18,8 +18,10 @@ let s, // آخر حالة من البرنامج
 
 // ---------- الكلام مع البرنامج ----------
 async function api(name, body = {}) {
-  if (window.FEKKA_LOCAL) {
-    const v = await window.FEKKA_LOCAL(name, { ...body, view: { page, ...ask } });
+  if (window.FEKKA_LOCAL || demoEngine) {
+    const params={ ...body, view: { page, ...ask } };
+    const v=demoEngine?await demoEngine.call(name,params):await window.FEKKA_LOCAL(name,params);
+
     s = v.state;
     view = v.view;
     return v;
@@ -49,7 +51,8 @@ async function save(name, body) {
     id = failed?.key === key ? failed.id : crypto.randomUUID();
   try {
     const v = await api(name, { ...body, id });
-    failed = null;
+    document.body.classList.remove("save-error");failed = null;
+    if(!demoEngine)try{sessionStorage.setItem('fekka_saved',new Date().toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'}))}catch{}
     return { ...v, id };
   } catch (e) {
     failed = e.answered ? null : { key, id };
@@ -221,6 +224,7 @@ function toast(html, back, ms = 8000) {
 }
 
 function complain(e) {
+  if(e.storage){toast(esc(e.message),null,20000);document.body.classList.add("save-error")}
   const el = modal.open ? $("dialog .bad") : $("#hint");
   if (!el) return toast(esc(e.message), null);
   el.textContent = e.message;
@@ -231,6 +235,7 @@ function complain(e) {
 function render() {
   document.body.classList.toggle("dark", s.dark);
   document.body.classList.toggle("privacy", privacy);
+
   const first = !s.wallets.length;
   const landing = (first && showLanding) || viewingAbout;
   $("aside").hidden = first || landing;
@@ -251,7 +256,7 @@ function render() {
       .map(([id, name, ic]) =>
         btn(icon(ic) + name, "go", id === page ? "active" : "", id),
       )
-      .join("");
+      .join("")+mobileBar();
   const typed = $("#amount")?.value || ""; // اللي مكتوب ما يضيعش مع تحديث الشاشة
   const keptShare = $("#myShare")?.value || "";
   const keptPerson = $("#splitPerson")?.value || "";
@@ -261,7 +266,7 @@ function render() {
     { weekday: "long", day: "numeric", month: "long", year: "numeric" },
   );
   $("main").innerHTML =
-    `<header><div><h1>${nav.find((n) => n[0] === page)[1]}</h1><small>${day}</small></div><div class="actions">` +
+    (demoEngine?'<div class="demo-flag">بيانات تجريبية · مش بتتحفظ '+btn("إنهاء التجربة","exitDemo")+'</div>':'')+    `<header><div><h1>${nav.find((n) => n[0] === page)[1]}</h1><small>${day}</small></div><div class="actions">` +
     `<button type="button" data-do="privacy" aria-label="إخفاء أو إظهار الأرقام (Ctrl+H)">${icon(privacy ? "eye-off" : "eye")}</button>` +
     `<button type="button" data-do="dark" aria-label="الوضع الغامق أو الفاتح">${icon(s.dark ? "sun" : "moon")}</button>` +
     btn(icon("plus") + " سجّل دخل", "income", "soft") +
@@ -279,7 +284,7 @@ function render() {
   }
   updateHint();
   updateSplitHint();
-  $("#amount").focus({ preventScroll: true });
+  if(!mobileLayout.matches)$("#amount").focus({ preventScroll: true });
 }
 
 function updateSplitHint() {
@@ -333,28 +338,26 @@ function hero() {
   const f = s.summary,
     isNeg = f.free < 0,
     text = isNeg
-      ? f.free_before_goals > 0
+      ? f.free_before_goals >= 0
         ? "الرصيد مكفّي مصاريفك والتزاماتك، لكن أقل من تحويش الأهداف كامل"
-        : "ده اللي ناقصك عشان تغطي الالتزامات والتحويش"
+      : "ناقصك "+money(-f.free_before_goals)+" للأساسيات قبل تحويش الأهداف"
       : s.planned
         ? "بعد الالتزامات والتحويش" + (f.held ? " والأمانات" : "")
         : (s.summary.saved ? "ده اللي في حساباتك من غير الادخار" : "ده كل اللي في حساباتك") +
           "، لأن الالتزامات والتحويش لسه ما اتسجلوش",
     pills =
-      isNeg && f.free_before_goals > 0
+      isNeg && f.free_before_goals >= 0
         ? `<b class="hi">قبل الأهداف: ${money(f.free_before_goals)} (${money(f.per_day_before_goals)}/يوم)</b>` +
-          `<b>باقي ${days(f.days_left)}</b>` +
-          `<b>معدل صرفك ${money(f.daily_avg)}/يوم</b>`
+          `<b>باقي ${days(f.days_left)}</b>`
         : `<b>${money(f.per_day)} في اليوم</b>` +
-          `<b>باقي ${days(f.days_left)}</b>` +
-          `<b>معدل صرفك ${money(f.daily_avg)}/يوم</b>`;
+          `<b>باقي ${days(f.days_left)}</b>`;
   return (
-    `<section class="hero${isNeg ? " warn" : ""}"><div>المتاح للصرف لآخر الشهر ` +
-    `<button type="button" class="plain" data-do="details" aria-label="اتحسب إزاي؟">${icon("circle-help")}</button>` +
+    `<section class="hero${isNeg ? f.free_before_goals>=0 ? " caution" : " warn" : ""}"><div>المتاح للصرف لآخر الشهر ` +
+    `<button type="button" class="plain" data-do="details" aria-label="اتحسب إزاي؟">التفاصيل ←</button>` +
     `<br><span class="big" id="free">${num(f.free)}</span> <strong>ج.م</strong><p>${text}</p>` +
     `<div class="pills">${pills}</div>` +
-    heroBar(f.days_passed, f.days_total) +
-    `<div class="hero-meta"><span>عدّى ${days(f.days_passed)} من ${days(f.days_total)}</span><span>مصروف الشهر: ${money(f.spent_month)}</span></div></div></section>`
+
+    `</div></section>`
   );
 }
 
@@ -366,8 +369,8 @@ function quick() {
       `<select id="wallet" aria-label="الحساب">${options(s.wallets, wallet, walletOption)}</select>`,
     ) +
     `<div class="amount"><input id="amount" placeholder="0" aria-label="المبلغ" inputmode="decimal" autocomplete="off">` +
-    `<button type="button" class="usd-btn${usdMode ? " on" : ""}" data-do="toggleUsd" aria-label="الإدخال بالدولار">$</button>` +
-    `<span>${usdMode ? "USD" : "ج.م"}</span></div>` +
+    `<button type="button" class="usd-btn${usdMode?" on":""}" data-do="toggleUsd" aria-label="تغيير العملة">${usdMode?"USD":"ج.م"} ▾</button></div>` +
+
     row(
       `<small id="hint" role="alert">اكتب المبلغ واضغط على النوع</small>`,
       `<div class="quick-toggles">${btn("+ قسمة مع حد", "splitToggle", "plain")}${btn("+ ملاحظة وتاريخ", "extra", "plain")}</div>`,
@@ -378,7 +381,7 @@ function quick() {
     `<small id="splitHint">اكتب الإجمالي ونصيبك والباقي هيتسجّل «ليّ عند حد» تلقائيًا</small>` +
     `</div>` +
     `<div id="extra" hidden><input id="note" placeholder="ملاحظة" maxlength="200" autocomplete="off"> <input type="date" id="day" aria-label="التاريخ" value="${s.today}" max="${s.today}"></div>` +
-    `<div class="cats">${s.cats.map((c, i) => btn((i < 9 ? `<kbd class="cat-key">${i + 1}</kbd>` : "") + tile(catIcon(c), catColor(c)) + esc(c.name), "spend", "", c.id)).join("")}</div><hr>` +
+    `<div class="cats">${orderedCats().map((c, i) => btn((i < 9 ? `<kbd class="cat-key">${i + 1}</kbd>` : "") + tile(catIcon(c), catColor(c)) + esc(c.name), "spend", "", c.id)).join("")}</div><hr>` +
     row("<b>بضغطة واحدة</b>", btn("+ اختصار", "shortcuts", "plain")) +
     `<div class="actions">${s.shortcuts.map((q) => btn(esc(q.name) + " " + num(q.amount), "instant", "", q.id)).join("") || "<small>ضيف المصاريف اللي بتتكرر، زي المترو والقهوة</small>"}</div>` +
     `<hr>` +
@@ -554,12 +557,14 @@ function renderLanding(isFirst) {
     `<button type="button" data-do="dark" aria-label="الوضع الغامق أو الفاتح">${icon(s.dark ? "sun" : "moon")}</button>` +
     navCta +
     `</div></div>` +
-    `<section class="land-hero">` +
-    `<span class="land-pill">مجاني · أوفلاين بالكامل · بدون تسجيل دخول</span>` +
+    `<section class="land-hero"><div class="intro-text">` +
+    `<span class="land-pill">مجاني · يشتغل أوفلاين بعد التحميل · بدون حساب</span>` +
     `<h1>فكّة — عارف تقدر تصرف كام النهاردة؟</h1>` +
     `<p class="land-sub">بدل ما تتوه بين الكاش والفيزا والمحافظ الإلكترونية، فكّة بيجمع حساباتك في مكان واحد ويحسبلك المتاح للصرف فعليًا بعد الالتزامات والتحويش والأمانات.</p>` +
-    `<div class="land-ctas">${heroCta}${importCta}</div>` +
-    `</section>` +
+    `<div class="land-ctas">${heroCta}${isFirst?btn("جرّب ببيانات وهمية","startDemo","soft"):""}${importCta}</div>` +
+    `<div class="sample">مثال · ٥٬٠٠٠ رصيد − ١٬٥٠٠ التزامات − ٥٠٠ تحويش <strong>٣٬٠٠٠ ج.م متاح</strong></div>`+
+    (s.pwa?'<p>للتثبيت على الآيفون من Safari اختار مشاركة ثم إضافة إلى الشاشة الرئيسية.</p>':'')+
+    `</div><div class="phone-preview"><img src="./preview.png" alt="لقطة تجريبية للمتاح والإضافة السريعة"></div></section>` +
     `<div class="land-features"><h2>أهم مميزات فكّة</h2><div class="land-grid">` +
     landFeatures
       .map(
@@ -568,14 +573,14 @@ function renderLanding(isFirst) {
       )
       .join("") +
     `</div></div>` +
-    `<div class="land-privacy">${icon("lock")}<p><strong>تنبيه خصوصية:</strong> كل بياناتك وأرقامك محفوظة محليًا على متصفح جهازك فقط — مفيش سيرفرات ومحدش ليه أي وصول (Access) عليها. افتكر تاخد نسخة احتياطية JSON من الإعدادات كل فترة عشان بياناتك ما تضيعش لو مسحت بيانات المتصفح أو غيّرت الجهاز.</p></div>`;
+    `<div class="land-privacy">${icon("lock")}<p>بياناتك المالية محفوظة على جهازك. تحديث أسعار العملات والدهب بيحتاج إنترنت. سجّل على جهاز واحد واحتفظ بنسخة JSON خارج الجهاز. الاستيراد بيستبدل البيانات.</p></div>`;
 }
 
 function renderStart() {
   $("main").innerHTML =
-    `<section>${row(`<h1>أهلًا بيك في فكّة</h1>`, btn("← رجوع للتعريف بالبرنامج", "backToLanding", "plain"))}<p>اكتب اسم كل مكان فيه فلوسك، ونوعه، والرصيد اللي فيه دلوقتي. الاسم بأي لغة، وشيل اللي مش محتاجه.</p><small>فلوس «ادخار» بتظهر في الإجمالي، بس مش بتتحسب من المتاح للصرف.</small>` +
-    `<form autocomplete="off"><div id="rows">${startWallets.map(startRow).join("")}</div>` +
-    btn("+ حساب", "addRow", "plain") +
+    `<section>${row(`<h1>أهلًا بيك في فكّة</h1>`, btn("← رجوع للتعريف بالبرنامج", "backToLanding", "plain"))}<p>اكتب رصيد الكاش وابدأ. ضيف باقي الحسابات وقت ما تحب.</p><small>فلوس «ادخار» بتظهر في الإجمالي، بس مش بتتحسب من المتاح للصرف.</small>` +
+    `<form autocomplete="off"><div id="rows">${startWallets.slice(0,1).map(startRow).join("")}</div>` +
+    btn("+ حساب", "addRow", "plain") +btn("ضيف كروتي ومحافظي الخمسة","addDefaults","plain")+
     `<span id="hint" role="alert"></span><button class="primary">ابدأ</button>` +
     (s.pwa
       ? btn("عندك نسخة من اللابتوب؟ استوردها (JSON)", "pickImportJson", "soft") +
@@ -844,14 +849,14 @@ function payYourselfFirst(openNeed, day, incomeAmount = 0) {
 
 const actions = {
   go: async (v) => {
-    page = v;
+    modal.close(); page = v; window.scrollTo(0,0);
     // الشاشات دي بس محتاجة بيانات زيادة. الباقي يفتح فورًا عشان الكتابة بعد F2 ما تضيعش.
     if (["history", "report", "settings"].includes(v)) await api("state");
     render();
   },
   focus: () => {
     if (page !== "home") actions.go("home");
-    $("#amount").select();
+    $("#amount").focus(); $("#amount").select();centerEntry();
   },
   close: () => modal.close(),
   toggleUsd: () => {
@@ -927,7 +932,7 @@ const actions = {
     const f = s.summary;
     popup(
       "المتاح اتحسب إزاي؟",
-      line("", "كل الحسابات", money(f.wallets)) +
+      line("", "متوسط صرفك اليومي", money(f.daily_avg))+line("", "مصروف الشهر", money(f.spent_month))+heroBar(f.days_passed,f.days_total)+      line("", "كل الحسابات", money(f.wallets)) +
         line("", "ناقص: المتحوّش والادخار والحسابات المحمية", money(f.saved)) +
         (f.held ? line("", "ناقص: أمانات معايا", money(f.held)) : "") +
         line("", "ناقص: التزامات لسه ما اتدفعتش", money(f.bills)) +
@@ -1109,7 +1114,7 @@ document.addEventListener("change", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (modal.open || !s?.wallets.length || e.repeat) return;
-  const cat = page === "home" && e.altKey && s.cats[e.code.replace("Digit", "") - 1];
+  const cat = page === "home" && e.altKey && orderedCats()[e.code.replace("Digit", "") - 1];
   if (e.code === "F2") run("focus");
   else if (e.ctrlKey && e.code === "KeyH") run("privacy");
   else if (cat) run("spend", cat.id);
@@ -1133,3 +1138,98 @@ window.addEventListener("focus", async () => {
       .slice(0, 10);
   if (s.today !== today) await api("state").then(render, complain);
 });
+
+// Local release tools. Demo data never enters the user's engine.
+let demoEngine=null, pendingImport=null;
+const mobileLayout=matchMedia("(max-width:850px)");
+function mobileBar(){
+  return '<div class="phone-bar">'+btn(icon('layout-grid')+'الرئيسية','go',page==='home'?'active':'','home')+
+    btn(icon('wallet')+'المحافظ','go',page==='wallets'?'active':'','wallets')+
+    '<button class="phone-add" data-do="focus" aria-label="سجل مصروف">+</button>'+btn(icon('history')+'العمليات','go',page==='history'?'active':'','history')+
+    btn('•••<span>المزيد</span>','phoneMore')+'</div>';
+}
+function orderedCats(){
+  let ids=[];
+  try{ids=JSON.parse(localStorage.getItem('fekka_favs')||'[]')}catch{}
+  if(!Array.isArray(ids))ids=[];
+  return [...s.cats].sort((a,b)=>Number(ids.includes(b.id))-Number(ids.includes(a.id)));
+}
+function favs(){
+  return s.cats.map(c=>btn((favorite(c.id)?'✓ ':'')+esc(c.name),'pinCat',favorite(c.id)?'soft':'',c.id)).join('');
+}
+function favorite(id){
+  try{return JSON.parse(localStorage.getItem('fekka_favs')||'[]').includes(id)}catch{return false}
+}
+function backupMessage(){
+  let since;
+  try{since=Number(localStorage.getItem("fekka_export_time"))}catch{}
+  if(!s.pwa)since=view.last_export;
+  const ago=since?Math.floor((Date.now()-since)/86400000):null;
+  if(ago>=7)return "بقالك "+ago+" يوم من آخر تصدير. خد نسخة جديدة واحفظها خارج الجهاز.";
+  return since ? "آخر طلب تصدير من "+Math.floor((Date.now()-since)/86400000)+" يوم. اتأكد إن الملف اتحفظ." : "لسه مفيش تصدير مسجّل على الجهاز. احتفظ بنسخة خارجية.";
+}
+function txSummary(t){
+  const account=[...s.wallets,...s.gone].find(w=>w.id===t.wallet_id);
+  const category=(s.all_cats||s.cats).find(c=>c.id===t.cat_id);
+  return [esc(t.day),esc(account?.name||''),esc(category?.name||t.kind),money(t.amount),esc(t.note||'')].filter(Boolean).join(" · ");
+}
+Object.assign(actions,{
+  phoneMore:()=>popup('المزيد','<div class="more-grid">'+nav.filter(n=>!['home','wallets','history'].includes(n[0])).map(([id,n,i])=>btn(icon(i)+n,'go','',id)).join('')+'</div>'),
+  startDemo:async()=>{
+    demoEngine=window.FEKKA_DEMO();
+    await api('setup',{wallets:[{name:'كاش',type:'cash',balance:'3200'},{name:'فيزا',type:'card',balance:'15000'}]});
+    await api('expense',{id:'demo-expense',cat_id:1,wallet_id:1,amount:'85',note:'غدا'});
+    await api('bill',{name:'إنترنت',amount:'450',cat_id:7,every:'month',due:s.today,wallet_id:2});
+    render();
+  },
+  exitDemo:()=>location.reload(),
+  addDefaults:(_,el)=>{for(const item of startWallets.slice(1))$('#rows').insertAdjacentHTML('beforeend',startRow(item));el.remove()},
+  pinCat:v=>{
+    const ids=s.cats.filter(c=>favorite(c.id)).map(c=>c.id);
+    if(demoEngine)return toast('التثبيت متاح في حسابك الحقيقي',null);
+    localStorage.setItem('fekka_favs',JSON.stringify(ids.includes(+v)?ids.filter(id=>id!==+v):[...ids,+v]));
+    $('#favorites').innerHTML=favs()
+  },
+  inspectChanges:()=>popup('آخر 100 تعديل',(view.edits||[]).map(e=>'<p>'+txSummary(e.before)+'<br>← '+txSummary(e.after)+'</p><hr>').join('')||'مفيش تعديلات من وقت التحديث.'),
+  trash:()=>popup('المحذوفات',(view.trash||[]).map((t,i)=>line('',txSummary(t),btn('استرجاع','undelete','soft',i))).join('')||'السلة فاضية'),
+  undelete:async i=>{const id=view.trash[i].id;await api('restore_tx',{id});modal.close();render();toast('رجّعنا العملية',null)},
+  releaseInfo:()=>popup('فكّة · 6.7','<p>حفظ متزامن بين التبويبات على نفس المتصفح، معاينة قبل الاستبدال، سلة محذوفات، سجل تعديل، وتسجيل أسرع على الموبايل.</p><hr><p>6.6 · صفحة التعريف والخصوصية</p><p>6.5 · تحسين أول تشغيل على الموبايل</p>'),
+  checkData:async()=>{
+    const report=await api('health');
+    popup('فحص البيانات',report.issues.map(esc).join('<br>')||'مفيش مشاكل في الفحوصات دي.'+'<br>عدد العمليات النشطة '+report.count+'<br>راجعنا تكرار المعرّفات وربط الحسابات والمبالغ والأرصدة السالبة.');
+  },
+  confirmImport:async()=>{
+    if(!pendingImport||busy)return;
+    busy=true;
+    try{
+      await api('import_json',pendingImport);
+      pendingImport=null; viewingAbout=false;wallet=null;undo=null;modal.close();page="home";render();
+      toast('اتحمّلت النسخة على الجهاز ده',null)
+    }finally{busy=false}
+  }
+});
+async function previewImport(txt){
+  const backup=JSON.parse(txt);
+  if(backup?.format!=='fekka-backup'||!Array.isArray(backup.data?.tx)||!backup.data.wallets?.length)throw Error('ملف النسخة ناقص أو غير صالح');
+  const current=await api('health');
+  const count=backup.data.tx.filter(t=>!t.deleted).length;
+  pendingImport={backup,expectedRevision:current.revision};
+  popup("راجع قبل الاستبدال",line('','العمليات الحالية',current.count)+line('','عمليات الملف',count)+
+    '<p>تاريخ النسخة: '+esc(backup.exported_at||'غير محدد')+'</p><p>الملف هيستبدل بيانات الجهاز، مش هيدمجها. لو عندك حسابات هنا هنحتفظ بنسخة محلية الأول.</p><p class="bad" role="alert"></p>'+
+    btn('إلغاء','close')+btn('استبدال البيانات','confirmImport','primary'));
+}
+window.addEventListener("fekka-refresh",async()=>{
+  if(!s||demoEngine||modal.open||busy||$('#amount')?.value||document.activeElement?.matches('input,textarea,select')&&document.activeElement.id!=='amount')return;
+  try{await api("state");render()}catch(e){complain(e)}
+});
+function centerEntry(){
+  if(!mobileLayout.matches||document.activeElement?.id!=='amount')return;
+  const top=$('.quick').getBoundingClientRect().top;
+  window.scrollBy(0,top-(window.visualViewport?.offsetTop||0)-4);
+}
+window.addEventListener('focus',()=>{
+  if(window.FEKKA_LOCAL&&!demoEngine&&s?.wallets?.length&&!$('#amount')?.value&&!modal.open&&!busy)
+    window.dispatchEvent(new Event('fekka-refresh'));
+});
+document.addEventListener('focusin',e=>{if(e.target.id==='amount')requestAnimationFrame(centerEntry)});
+window.visualViewport?.addEventListener('resize',centerEntry);

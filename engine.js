@@ -281,34 +281,6 @@
     });
   }
 
-  function idbGet(idb, key) {
-    if (!idb) return Promise.resolve(undefined);
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(key);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(undefined);
-      } catch {
-        resolve(undefined);
-      }
-    });
-  }
-
-  function idbSet(idb, key, val) {
-    if (!idb) return Promise.resolve();
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(IDB_STORE, "readwrite");
-        tx.objectStore(IDB_STORE).put(val, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-  }
-
   function triggerDownload(filename, content, mime) {
     if (typeof document === "undefined" || typeof Blob === "undefined") return;
     const blob = new Blob([content], { type: mime });
@@ -1017,7 +989,7 @@
       const now = new Date();
       const iso = `${getToday()}T${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
       const name = beforeRestore
-        ? `fekka-before-restore-${getToday()}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}.json`
+        ? `fekka-before-restore-${getToday()}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}-${backups.length}-${Date.now()}.json`
         : `fekka-${getToday()}.json`;
       const count = db.tx.filter((t) => !t.deleted).length;
       const payload = clone(db);
@@ -1027,17 +999,6 @@
       else backups.unshift(entry);
       backups.sort((a, b) => (a.time < b.time ? 1 : -1));
       if (backups.length > KEEP_BACKUPS) backups = backups.slice(0, KEEP_BACKUPS);
-    }
-
-    async function persist() {
-      if (!persistMode) return;
-      try {
-        if (typeof localStorage !== "undefined") localStorage.setItem(DB_KEY, JSON.stringify(db));
-      } catch {
-        // ignore quota errors
-      }
-      await idbSet(idb, "db", db);
-      await idbSet(idb, "backups", backups);
     }
 
     function protectedIds() {
@@ -1132,7 +1093,7 @@
         const wid = v.wallet_id ? Number(v.wallet_id) : null;
         const cid = v.cat_id ? Number(v.cat_id) : null;
         const month = v.month || "";
-        return { ...history(v.query || "", v.limit || 100, kind, wid, cid, month), query: v.query || "", kind, wallet_id: wid, cat_id: cid, month };
+        return {trash:db.tx.filter(t=>t.deleted).reverse(), edits:JSON.parse(db.settings.edit_log||"[]"), ...history(v.query || "", v.limit || 100, kind, wid, cid, month), query: v.query || "", kind, wallet_id: wid, cat_id: cid, month };
       }
       if (v.page === "report") {
         const day = v.day ? checkDay(v.day) : getToday();
@@ -1149,6 +1110,13 @@
 
     const ACTIONS = {
       state: () => ({}),
+      health: () => {
+        const rows=db.tx.filter(t=>!t.deleted), ids=new Set(db.wallets.map(w=>w.id)), issues=[];
+        if(new Set(db.tx.map(t=>t.id)).size!==db.tx.length)issues.push("معرّفات مكررة");
+        if(rows.some(t=>!Number.isSafeInteger(t.amount)||[t.wallet_id,t.to_id].some(id=>id!=null&&!ids.has(id))))issues.push("مبلغ أو حساب غير سليم");
+        if(Object.values(balances()).some(n=>n<0))issues.push("راجع الأرصدة السالبة");
+        return {count:rows.length,issues};
+      },
       setup: (v) => {
         if (!v.wallets || !v.wallets.length) fail("ضيف حساب واحد على الأقل");
         if (db.wallets.length) fail("الحسابات متسجلة قبل كده");
@@ -1544,6 +1512,7 @@
         t.note = String(t.note || "").trim();
         validateTx(t, v.id);
         atomic(() => {
+          db.settings.edit_log=JSON.stringify([{before:{...old},after:{...t}},...JSON.parse(db.settings.edit_log||"[]")].slice(0,100));
           Object.assign(old, t);
           // المرتجع بيفضل على نوع المصروف بتاعه
           for (const x of db.tx) if (x.kind === "refund" && x.ref_id === v.id) x.cat_id = t.cat_id;
@@ -1641,9 +1610,15 @@
         if (!backup || backup.format !== "fekka-backup" || !backup.data || !Array.isArray(backup.data.wallets)) {
           fail("ملف النسخة الاحتياطية مش سليم");
         }
+        if (!Array.isArray(backup.data.tx) || !backup.data.wallets.length ||
+            backup.data.tx.some(t=>!t.id || !Number.isSafeInteger(t.amount) || !/^[-a-zA-Z0-9_:]+$/.test(t.id)) ||
+            new Set(backup.data.tx.map(t=>String(t.id))).size!==backup.data.tx.length)
+          fail("راجع بيانات العمليات في الملف");
+        if(!Number.isInteger(backup.version)||backup.version<1)fail("إصدار النسخة غير معروف");
         if (Number(backup.version || 0) > VERSION) fail("النسخة دي من برنامج أحدث");
         takeSnapshot(true);
         db = normalizeDb(backup);
+        if(ACTIONS.health().issues.length)fail("النسخة فيها مشكلة في الأرصدة أو الحسابات");
         endOldPauses();
       },
       fetch_rates: async () => {
@@ -1720,37 +1695,88 @@
       open_folder: () => fail("غير متاح في نسخة المتصفح"),
     };
 
-    async function call(action, payload = {}) {
-      const fn = ACTIONS[action];
-      if (!fn) fail("مش موجود");
-      const res = (await fn(payload)) || {};
-      if (!["state", "check", "export", "export_json", "fetch_rates"].includes(action)) {
-        await persist();
-      }
-      return { ...res, state: buildState(), view: buildView(payload.view || {}) };
-    }
-
-    async function init() {
-      if (!persistMode) return;
-      idb = await idbOpen();
-      let loaded = await idbGet(idb, "db");
-      const loadedBackups = await idbGet(idb, "backups");
-      if (Array.isArray(loadedBackups)) backups = loadedBackups;
-      if (!loaded && typeof localStorage !== "undefined") {
+    // Every writer reads the current snapshot inside the same serialized
+    // IndexedDB transaction. No network calls or awaits inside its callback.
+    let revision = 0, generation = 0;
+    function transact(action, payload, write) {
+      return new Promise((resolve, reject) => {
+        const unavailable = () => Object.assign(Error("الحفظ على الجهاز متعذّر. راجع المساحة وصلاحيات المتصفح وحاول تاني. ما تمسحش بيانات الموقع."), {storage:true});
+        const previous = {db,backups,revision,generation};
+        let tx, result, failure;
         try {
-          const raw = localStorage.getItem(DB_KEY);
-          if (raw) loaded = JSON.parse(raw);
-        } catch {
-          loaded = null;
-        }
-      }
-      if (loaded) db = normalizeDb(loaded);
-      endOldPauses();
-      takeSnapshot(false);
-      await persist();
-      if (typeof navigator !== "undefined" && navigator.storage?.persist) {
-        navigator.storage.persist().catch(() => {});
-      }
+          tx = idb.transaction(IDB_STORE, write ? "readwrite" : "readonly");
+          const store = tx.objectStore(IDB_STORE);
+          const current = store.get("db"), copies = store.get("backups"), rev = store.get("revision"), gen = store.get("generation");
+          tx.onabort = () => {
+            ({db,backups,revision,generation} = previous);
+            reject(failure || unavailable());
+          };
+          tx.oncomplete = () => {
+            if (write && action !== "init") {
+              try { channel?.postMessage(revision); } catch {}
+            }
+            resolve(result);
+          };
+          gen.onsuccess = () => {
+            try {
+              if (action !== "init" && write && (gen.result || 0) !== generation)
+                fail("البيانات اتبدلت في شاشة تانية. افتح البرنامج من جديد قبل التسجيل.");
+              revision = rev.result || 0;
+              generation = gen.result || 0;
+              let loaded = current.result;
+              if (!loaded && action === "init") {
+                const raw = localStorage.getItem(DB_KEY);
+                if (raw) loaded = JSON.parse(raw);
+              }
+              if (!loaded && action !== "init") throw unavailable();
+              db = current.result && action!=="init" ? current.result : loaded ? normalizeDb(loaded) : emptyDb();
+              if(action==="init" && loaded && rev.result==null)store.put(loaded,"pre67");
+              backups = copies.result || [];
+              endOldPauses();
+              if (action === "init") {
+                if (!backups.some(b=>b.name==="fekka-"+getToday()+".json")) takeSnapshot();
+              } else {
+                if (payload.expectedRevision != null && revision !== payload.expectedRevision)
+                  fail("البيانات اتغيّرت. راجع النسخة من جديد قبل الاستبدال.");
+                if (write && previous.revision !== revision && !["expense","income","backup_now"].includes(action))
+                  fail("في تعديل من شاشة تانية. حدّث الصفحة وراجع العملية.");
+                if (previous.revision !== revision && action==="expense" && protectedIds().includes(payload.wallet_id))
+                  fail("حماية الحساب اتغيّرت. افتح الصفحة من جديد.");
+                const res = ACTIONS[action](payload) || {};
+                if (res.then) throw Error("Unexpected asynchronous storage action");
+                if (["restore","import_json"].includes(action)) generation++;
+                result = {...res,state:buildState(),view:buildView(payload.view||{}),revision:revision+Number(write)};
+              }
+              if (write) {
+                store.put(db,"db");
+                if (action==="init" || ["restore","import_json","backup_now"].includes(action))
+                  store.put(backups,"backups");
+                store.put(generation,"generation");
+                if(action!=="init")store.put(++revision,"revision");
+              }
+            } catch(err) { failure=err; tx.abort(); }
+          };
+        } catch { if(tx)tx.abort(); reject(unavailable()); }
+      });
+    }
+    const channel = persistMode && typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("fekka-commits") : null;
+    if(channel)channel.onmessage=()=>window.dispatchEvent(new Event("fekka-refresh"));
+    async function call(action,payload={}) {
+      if(!Object.hasOwn(ACTIONS,action))fail("مش موجود");
+      if(persistMode && action!=="fetch_rates")
+        return transact(action,payload,!["state","health","check","export","export_json"].includes(action));
+      const res=await ACTIONS[action](payload);
+      return {...res,state:buildState(),view:buildView(payload.view||{})};
+    }
+    async function init(){
+      if(!persistMode)return;
+      idb=await idbOpen();
+      if(!idb)throw Error("مش قادر أفتح التخزين المحلي. افتح المتصفح العادي وراجع المساحة. بياناتك ما اتمسحتش.");
+      await transact("init",{},true);
+      // A restored legacy copy must never overwrite newer IndexedDB data.
+      // A stale copy is never used in preference to the committed database.
+      if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
     }
 
     return {
@@ -1768,6 +1794,7 @@
   } else {
     const engine = createEngine({ persist: true });
     let readyPromise = engine.init();
+    root.FEKKA_DEMO = () => createEngine({persist:false});
     root.FEKKA_LOCAL = async (name, body) => {
       await readyPromise;
       return engine.call(name, body);

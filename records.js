@@ -1,3 +1,4 @@
+function actionsHistory(){return '<div class="actions">'+btn("المحذوفات","trash")+btn("سجل التعديلات","inspectChanges")+'</div>'}
 // شاشات العمليات والتقرير والإعدادات. بياناتها بتوصل في view مع كل رد.
 
 // ---------- العمليات ----------
@@ -69,7 +70,7 @@ pages.history = () => {
   const allWallets = [{ id: "", name: "كل الحسابات" }, ...s.wallets, ...s.gone],
     allCats = [{ id: "", name: "كل الفئات" }, ...(s.all_cats || s.cats)];
   return (
-    `<section><input id="search" type="search" value="${esc(ask.query)}" placeholder="دوّر باسم أو مبلغ أو تاريخ، زي: أكل 50 أو 27/12" aria-label="بحث" autocomplete="off">` +
+    actionsHistory() +     `<section><input id="search" type="search" value="${esc(ask.query)}" placeholder="دوّر باسم أو مبلغ أو تاريخ، زي: أكل 50 أو 27/12" aria-label="بحث" autocomplete="off">` +
     `<div class="filters">` +
     `<select id="fKind" aria-label="النوع">${options(kindFilterList, ask.kind)}</select>` +
     `<select id="fWallet" aria-label="الحساب">${options(allWallets, ask.wallet_id ? +ask.wallet_id : "")}</select>` +
@@ -358,9 +359,10 @@ function catForm(id) {
 
 pages.settings = () =>
   `<div class="grid"><div class="stack">` +
-  card(
+    card("أدوات فكّة",(sessionStorage.getItem('fekka_saved')&&!demoEngine?'<p>آخر عملية محفوظة في الجلسة · '+esc(sessionStorage.getItem('fekka_saved'))+'</p>':'')+'<div class="actions">'+btn("فحص البيانات","checkData")+btn("الجديد في 6.7","releaseInfo")+'</div><hr>ثبّت الأنواع اللي بتستخدمها فوق<div id="favorites" class="actions">'+favs()+'</div>')+
+    card(
     "النسخ الاحتياطية",
-    `<p><small>البرنامج بياخد نسخة لوحده كل ما تفتحه وتقفله، وبيحتفظ بآخر 30 يوم.</small></p>` +
+      `<p><small>نسخ على الجهاز نفسه. ${demoEngine?"وضع التجربة":backupMessage()}</small></p>` +
       (view.backups
         .map((b) =>
           line(
@@ -391,10 +393,10 @@ pages.settings = () =>
   (s.pwa
     ? card(
         "نقل وحفظ بياناتك (الآيفون / iCloud)",
-        `<p><small>كل بياناتك محفوظة محليًا على الآيفون وأوفلاين 100%. اضغط Share ← Add to Home Screen في Safari عشان يشتغل كتطبيق كامل، وخد نسخة JSON على iCloud كل فترة.</small></p>` +
+      "<p>سجّل على جهاز واحد. الاستيراد بيستبدل بيانات المتصفح ومفيش مزامنة تلقائية.</p>" +
           `<div class="actions">` +
           btn("حمّل نسخة احتياطية (JSON)", "exportJson", "primary") +
-          btn("استيراد نسخة من اللابتوب / iCloud", "pickImportJson", "soft") +
+          btn("استبدال بملف من اللابتوب / iCloud", "pickImportJson", "soft") +
           `<input type="file" id="importJsonFile" accept=".json,application/json" hidden>` +
           `</div>`,
       )
@@ -451,12 +453,7 @@ document.addEventListener("change", (e) => {
     e.target.value = "";
     file
       .text()
-      .then((txt) => api("import_json", { backup: JSON.parse(txt) }))
-      .then(() => {
-        viewingAbout = false;
-        render();
-        toast("البيانات اتنقلت بنجاح", null);
-      })
+      .then(previewImport)
       .catch((err) => complain(err instanceof SyntaxError ? Error("الملف مش JSON سليم") : err));
   }
 });
@@ -544,9 +541,10 @@ Object.assign(actions, {
   },
   exportJson: async () => {
     const v = await api("export_json");
+    if(!demoEngine)try{localStorage.setItem("fekka_export_time",String(Date.now()));render()}catch{}
     toast(
       s.pwa
-        ? "اتحمّلت النسخة الاحتياطية (JSON)"
+      ? "بدأ تنزيل النسخة. راجع مجلد التنزيلات"
         : `اتحفظت نسخة الآيفون في exports باسم <bdi dir="ltr">${esc(v.file)}</bdi>`,
       null,
     );
