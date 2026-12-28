@@ -1,6 +1,7 @@
-// A local screen lock, not encryption. Only a public key and credential ID are stored.
+// زر العين بيغطي الأرقام بس والبرنامج يفضل شغّال. لو متفعّل، إظهارها محتاج تحقق الجهاز.
+// Visual cover, not encryption. Only a public key and credential ID are stored.
 const DeviceLock=(()=>{
- const storageKey="fekka-device-v1",rp=location.hostname;
+ const storageKey="fekka-device-v1",coveredKey="fekka-covered",rp=location.hostname;
  const supported=()=>window.isSecureContext&&!!window.PublicKeyCredential&&!!navigator.credentials&&!!crypto.subtle;
  const load=()=>JSON.parse(localStorage.getItem(storageKey)||"null");
  const bytes=x=>new Uint8Array(x);
@@ -8,7 +9,7 @@ const DeviceLock=(()=>{
  const decode=x=>Uint8Array.from(atob(x.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
  const random=()=>crypto.getRandomValues(new Uint8Array(32));
  const check=test=>{if(!test)throw Error("تعذّر التحقق من قفل الجهاز")};
- let locked=!!load(),verifying=false;
+ let verifying=false;
  // WebAuthn ES256 signatures are DER. Web Crypto uses fixed-width r || s.
  function signature(buffer){
    const der=bytes(buffer),result=new Uint8Array(64);
@@ -43,8 +44,8 @@ const DeviceLock=(()=>{
    const key=cred.response.getPublicKey();
    check(key&&cred.response.getPublicKeyAlgorithm()===-7);
    await crypto.subtle.importKey("spki",key,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
-   localStorage.setItem(storageKey,JSON.stringify({id:encode(cred.rawId),key:encode(key)}));
-   modal.close();render();toast("اتفعّل قفل الجهاز. جرّب زر العين.",null);
+   localStorage.setItem(storageKey,JSON.stringify({id:encode(cred.rawId),key:encode(key)}));localStorage.setItem(coveredKey,privacy?"1":"");
+   modal.close();render();toast("اتفعّلت. جرّب زر العين",null);
  }
  async function verify(){
     const saved=load();check(saved&&supported());
@@ -56,17 +57,7 @@ const DeviceLock=(()=>{
     const hash=await crypto.subtle.digest("SHA-256",result.response.clientDataJSON);
     const key=await crypto.subtle.importKey("spki",decode(saved.key),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
     check(await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,signature(result.response.signature),new Uint8Array([...auth,...bytes(hash)])));
-    check(load()?.id===saved.id&&!document.hidden);
- }
- function paint(){
-    document.body.classList.toggle("device-locked",locked);
-    if(!locked){$("#device-screen")?.remove();return}
-    modal.close();$("#toast").textContent="";
-    if(!$("#device-screen"))document.body.insertAdjacentHTML("beforeend",'<div id="device-screen"><section><h1>فكّة</h1><h2>بياناتك مخفية</h2><p>افتح بقفل الجهاز عشان تشوف حساباتك.</p>'+btn("إظهار بالتحقق من الجهاز","unlockDevice","primary")+'<p role="alert" id="lock-error"></p></section></div>');
- }
- function hide(){
-   if(!load()||demoEngine)return;
-   locked=true;paint();
+    check(load()?.id===saved.id);
  }
  async function authenticate(remove=false){
    if(verifying)return;
@@ -74,25 +65,20 @@ const DeviceLock=(()=>{
    try{
      await verify();
      if(remove)localStorage.removeItem(storageKey);
-     locked=false;privacy=false;sessionStorage.setItem("fekka_privacy","0");paint();
-     await api("state");render();Drive.resume();
-   }catch(e){
-     const msg="التحقق ما اكتملش. استخدم قفل الجهاز المسجّل وحاول تاني.";
-     if($("#lock-error"))$("#lock-error").textContent=msg;else toast(msg,null);
-   }finally{verifying=false}
+     if(privacy)toggle();else render();
+   }catch{toast("التحقق ما اكتملش. حاول تاني",null)}
+   finally{verifying=false}
  }
  Object.assign(actions,{
-   unlockDevice:()=>authenticate(),disableDevice:()=>authenticate(true),
+   disableDevice:()=>authenticate(true),
    enrollDevice:async()=>{try{await enroll()}catch{toast("التفعيل ما اكتملش. تأكد من إعداد Face ID أو Touch ID أو Windows Hello.",null)}}
  });
- const oldPrivacy=actions.privacy;
- actions.privacy=()=>{if(demoEngine||!load())return oldPrivacy(); if(locked)return authenticate(); hide()};
- window.addEventListener("storage",e=>{if(e.key===storageKey)location.reload()});
- document.addEventListener("visibilitychange",()=>{if(document.hidden&&!verifying)hide()});
- window.addEventListener("pagehide",hide);
- document.addEventListener("keydown",e=>{if(locked&&e.key!=="Enter"&&e.key!=="Tab")e.stopImmediatePropagation()},true);
- function body(){return '<p>الأرقام ما تظهرش غير بالوش أو البصمة أو رقم الجهاز. بيخفيها بس، مش بيشفّرها.</p>'+
-   (load()?btn("إيقاف بعد التحقق","disableDevice","soft"):supported()?btn("تفعيل قفل الجهاز","enrollDevice","primary"):"المتصفح مش بيدعم قفل الجهاز هنا.")}
- paint();
- return {body,locked:()=>locked};
+ // التغطية محفوظة على الجهاز، عشان قفل البرنامج وفتحه ما يكشفش الأرقام من غير تحقق
+ const cover=actions.privacy,toggle=()=>{cover();localStorage.setItem(coveredKey,privacy?"1":"")};
+ actions.privacy=()=>demoEngine||!load()?cover():privacy?authenticate():toggle();
+ if(load())privacy=!!localStorage.getItem(coveredKey);
+ window.addEventListener("storage",e=>{if([storageKey,coveredKey].includes(e.key))location.reload()});
+ function body(){return '<p>زر العين يغطي الأرقام بس، وإظهارها بالوش أو البصمة أو رقم الجهاز.</p>'+
+   (load()?btn("إيقاف","disableDevice","soft"):supported()?btn("فعّلها على الجهاز ده","enrollDevice","primary"):"المتصفح مش بيدعم قفل الجهاز هنا.")}
+ return {body};
 })();

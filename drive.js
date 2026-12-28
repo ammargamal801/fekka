@@ -2,12 +2,12 @@
 const Drive=(()=>{
  // معرّف التطبيق عند جوجل. مش سر: بيشتغل من عناوين فكّة المسجّلة بس
  const clientId="192055303352-hrq2i76g8d90b5tuojsr1kbus15h84h6.apps.googleusercontent.com";
- const prefix="fekka-drive-",mailKey=prefix+"email",waiting="افتح القفل لتكملة الربط", uid=()=>crypto.randomUUID();
+ const prefix="fekka-drive-",mailKey=prefix+"email",uid=()=>crypto.randomUUID();
  let access="",expires=0,account="",working=false,timer,scheduled=false,tokenClient,
  idle="مش متصل",status=idle,cache=new Map(),resolution=null,denied=false;
  const uri="https://www.googleapis.com/drive/v3/files";
  const online=()=>Boolean(access)&&Date.now()<expires;
- const allowed=()=>!demoEngine&&!DeviceLock.locked();
+ const allowed=()=>!demoEngine;
  const mail=()=>localStorage.getItem(mailKey)||"";
  function message(text){
    status=text;
@@ -46,7 +46,6 @@ const Drive=(()=>{
        const user=await request("https://openidconnect.googleapis.com/v1/userinfo");
        if(!user.sub)throw Error("تعذّر التحقق من حساب Google");
        account=user.sub;localStorage.setItem(mailKey,user.email||"Google");
-       if(!allowed()){message(waiting);return}
        await syncNow();
       }catch(e){stop();message(e.message);panel()}
      }
@@ -63,7 +62,7 @@ const Drive=(()=>{
    if(modal.open)modal.close();
    await runSync(true);
    if(resolution)return panel();
-   if(!$("#amount")?.value&&!DeviceLock.locked())render();
+   if(!$("#amount")?.value)render();
    toast(status,null);
  }
  function stop(){access="";expires=0;account="";cache.clear();resolution=null;clearTimeout(timer);message("الدخول خلص · بياناتك محفوظة على الجهاز")}
@@ -112,7 +111,7 @@ const Drive=(()=>{
    if(!x||x.deleted)return "محذوف";
    const walletName=s.wallets.find(w=>w.id===x.wallet_id)?.name;
    const catName=s.cats.find(c=>c.id===x.cat_id)?.name;
-   return [x.name,x.person,x.day,x.note,x.amount!=null?(x.amount/100).toLocaleString("en-US")+" ج.م":"",walletName,catName,x.value,x.due,x.target!=null?"الهدف "+x.target/100:"",x.monthly!=null?"شهري "+x.monthly/100:""].filter(Boolean).join(" · ")||JSON.stringify(x);
+   return [x.name,x.person,x.day,x.note,x.amount!=null?privacy?"•••":(x.amount/100).toLocaleString("en-US")+" ج.م":"",walletName,catName,x.value,x.due,x.target!=null&&!privacy?"الهدف "+x.target/100:"",x.monthly!=null&&!privacy?"شهري "+x.monthly/100:""].filter(Boolean).join(" · ")||JSON.stringify(x);
  }
  function showChoice(){
    if(!resolution)return;
@@ -147,7 +146,7 @@ const Drive=(()=>{
     if(account!==ctx.account)throw Error("المزامنة متوقفة");
     await bridge("sync_apply",{expectedRevision:local.revision,anchor:{account,seen},data:plan.changed?plan.merged:null});
     success();
-    if(!modal.open&&!$("#amount")?.value&&!busy&&!DeviceLock.locked()){await api("state");render()}
+    if(!modal.open&&!$("#amount")?.value&&!busy){await api("state");render()}
     else if($("#drive-controls")&&modal.open){modal.close();await api("state");render();toast("تمت المزامنة",null)}
     else window.dispatchEvent(new Event("fekka-refresh"));
  }
@@ -163,7 +162,7 @@ const Drive=(()=>{
    }finally{working=false;if(scheduled){scheduled=false;queue()}}
  }
  async function runSync(manual=false){
-    if(!allowed()||!account||working||status===waiting)return;
+    if(!allowed()||!account||working)return;
     if(!online()){denied=true;message("اضغط على ☁ لتجديد الدخول");return}
     if(resolution&&!manual)return;
     if(!navigator.onLine)return message("أوفلاين · مستني الإنترنت");
@@ -204,9 +203,5 @@ const Drive=(()=>{
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)runSync()});
  setInterval(()=>{if(!document.hidden)runSync()},60000);
  if(mail()){status="اضغط على ☁ لتجديد الدخول";prepare().catch(()=>{})}
- function resume(){
-   if(account&&online()&&status===waiting){message("متصل");syncNow()}
-   else runSync();
- }
- return {queue,badge,cardBody,runSync,stop,resume};
+ return {queue,badge,cardBody,runSync,stop};
 })();

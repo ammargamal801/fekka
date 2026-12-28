@@ -1223,7 +1223,7 @@ async function previewImport(txt){
     btn('إلغاء','close')+btn('استبدال البيانات','confirmImport','primary'));
 }
 window.addEventListener("fekka-refresh",async()=>{
-  if(!s||demoEngine||DeviceLock.locked()||modal.open||busy||$('#amount')?.value||document.activeElement?.matches('input,textarea,select')&&document.activeElement.id!=='amount')return;
+  if(!s||demoEngine||modal.open||busy||$('#amount')?.value||document.activeElement?.matches('input,textarea,select')&&document.activeElement.id!=='amount')return;
   try{await api("state");render()}catch(e){complain(e)}
 });
 function centerEntry(){
