@@ -422,9 +422,9 @@ pages.settings = () =>
     "بياناتك",
     (s.pwa
       ? `<p><small>تصدير نسخة لملف Excel للمراجعة أو الأرشفة.</small></p>` +
-        `<div class="actions">${btn("صدّر لـExcel", "exportCsv", "soft")}</div>`
+        `<div class="actions">${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}</div>`
       : `<p><small>كل حاجة على جهازك في:<br><bdi dir="ltr" class="path">${esc(view.folder)}</bdi></small></p>` +
-        `<div class="actions">${btn("نسخة للآيفون (JSON)", "exportJson", "soft")}${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("افتح الفولدر", "openFolder")}</div>` +
+        `<div class="actions">${btn("نسخة للآيفون (JSON)", "exportJson", "soft")}${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("افتح الفولدر", "openFolder")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}</div>` +
         "<small>النسخ المحلية على نفس الجهاز. فعّل OneDrive فوق عشان تضمن نسخة خارجية.</small>"),
   ) +
   "</div></div>";
@@ -453,6 +453,7 @@ document.addEventListener("change", (e) => {
       .text()
       .then((txt) => api("import_json", { backup: JSON.parse(txt) }))
       .then(() => {
+        viewingAbout = false;
         render();
         toast("البيانات اتنقلت بنجاح", null);
       })

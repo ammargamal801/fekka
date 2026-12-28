@@ -1553,3 +1553,184 @@ body.privacy .usd-tag {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+/* ---------- الصفحة الترحيبية (Landing / About) ---------- */
+main.landing-main {
+  margin: 0 auto;
+  max-width: 1120px;
+  padding: max(18px, env(safe-area-inset-top)) clamp(16px, 3vw, 34px) calc(36px + env(safe-area-inset-bottom));
+}
+.land-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.land-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: -0.4px;
+}
+.land-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.land-nav-actions button[data-do="dark"] {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.land-hero {
+  text-align: center;
+  padding: clamp(28px, 5vw, 56px) 18px clamp(24px, 4vw, 40px);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 0%, rgba(16, 185, 129, 0.16), transparent 72%),
+    var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  margin-bottom: 28px;
+}
+.land-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--accent);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  font-size: 12.5px;
+  font-weight: 800;
+  margin-bottom: 16px;
+}
+.land-hero h1 {
+  font-size: clamp(26px, 4.2vw, 44px);
+  font-weight: 900;
+  line-height: 1.28;
+  letter-spacing: -0.6px;
+  margin: 0 auto 12px;
+  max-width: 760px;
+}
+.land-sub {
+  color: var(--muted);
+  font-size: clamp(14.5px, 1.8vw, 17px);
+  font-weight: 600;
+  max-width: 650px;
+  margin: 0 auto 22px;
+  line-height: 1.7;
+}
+.land-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.land-ctas button {
+  padding: 12px 24px;
+  font-size: 15.5px;
+  border-radius: 13px;
+}
+.land-sec {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-weight: 800;
+}
+.land-sec:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.land-features h2 {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 800;
+  margin-bottom: 16px;
+}
+.land-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.land-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.land-card-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.land-card h3 {
+  font-size: 15.5px;
+  font-weight: 800;
+}
+.land-card p {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.65;
+  font-weight: 600;
+}
+.land-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 22px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: var(--warm);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  font-size: 13px;
+  line-height: 1.6;
+  color: #92400e;
+}
+.dark .land-privacy {
+  color: #fde68a;
+}
+.land-privacy svg {
+  color: var(--orange);
+  margin-top: 2px;
+  flex: none;
+}
+.land-privacy p {
+  margin: 0;
+}
+@media (max-width: 960px) {
+  .land-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .land-grid {
+    grid-template-columns: 1fr;
+  }
+  .land-ctas {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .land-brand {
+    font-size: 22px;
+  }
+  .land-nav {
+    margin-bottom: 16px;
+  }
+  .land-hero {
+    margin-bottom: 20px;
+    padding: 24px 14px 22px;
+  }
+}

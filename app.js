@@ -9,6 +9,8 @@ let s, // آخر حالة من البرنامج
   wallet, // المحفظة المختارة
   usdMode = false, // الإدخال السريع بالدولار
   privacy = sessionStorage.getItem("fekka_privacy") === "1", // إخفاء الأرقام
+  showLanding = true,
+  viewingAbout = false,
   undo, // اللي هيحصل لو ضغطت تراجع
   timer,
   busy = false,
@@ -230,8 +232,11 @@ function render() {
   document.body.classList.toggle("dark", s.dark);
   document.body.classList.toggle("privacy", privacy);
   const first = !s.wallets.length;
-  $("aside").hidden = first;
-  $("main").classList.toggle("start", first);
+  const landing = (first && showLanding) || viewingAbout;
+  $("aside").hidden = first || landing;
+  $("main").classList.toggle("start", first && !landing);
+  $("main").classList.toggle("landing-main", landing);
+  if (landing) return renderLanding(first);
   if (first) return renderStart();
   if (!s.wallets.some((w) => w.id === wallet)) {
     const firstSafe = s.wallets.find((w) => !isProtected(w.id));
@@ -521,9 +526,54 @@ const startWallets = [
   ["محفظة تانية", "wallet"],
 ];
 
+const landFeatures = [
+  ["wallet", 3, "المتاح للصرف فعليًا", "يحسبلك الباقي الحقيقي لآخر الشهر وبادجت اليوم بعد خصم الالتزامات والتحويش والأمانات."],
+  ["lock", 0, "خزنة تحويش محمية 🔒", "اقفل فيزا أو حساب للتحويش بتحذير إجباري «متأكد؟» قبل أي صرف أو تحويل منه."],
+  ["target", 3, "الأهداف وخطة «هتحوش إزاي؟»", "لو الشهر مضغوط، بيقترحلك تقلّل إيه، تحوّش كام بأمان، وتزوّد كام الشهر الجاي عشان تلحق ميعادك."],
+  ["credit-card", 1, "كل محافظك + قسمة ومرتجع", "كاش، فيزا، محافظ إلكترونية، ودولار؛ مع تسجيل سريع وقسمة الخروجات والمرتجعات المربوطة بالمصروف."],
+  ["calendar-days", 0, "الالتزامات والديون والأمانات", "عدّاد لمواعيد الفواتير والمحجوز للشهر الجاي، وسجل مستقل للأمانات والفلوس اللي ليك أو عليك."],
+  ["coins", 2, "مشواري، الدهب، والزكاة", "حاسبة فكّة المواصلات اليومية، متابعة جرامات الدهب والربح/الخسارة، وحاسبة الزكاة التقديرية بالتقويم الهجري."],
+];
+
+function renderLanding(isFirst) {
+  const navCta = isFirst
+    ? btn("ابدأ الآن", "enterSetup", "primary")
+    : btn("رجوع للتطبيق", "closeAbout", "primary");
+  const heroCta = isFirst
+    ? btn("ابدأ الآن " + icon("arrow-left"), "enterSetup", "primary")
+    : btn("رجوع للتطبيق " + icon("arrow-left"), "closeAbout", "primary");
+  const importCta =
+    s.pwa && isFirst
+      ? btn("استيراد نسخة JSON", "pickImportJson", "land-sec") +
+        `<input type="file" id="importJsonFile" accept=".json,application/json" hidden>`
+      : "";
+  $("main").innerHTML =
+    `<div class="land-nav">` +
+    `<div class="land-brand">${brandMark}<span>فكّة</span></div>` +
+    `<div class="land-nav-actions">` +
+    `<button type="button" data-do="dark" aria-label="الوضع الغامق أو الفاتح">${icon(s.dark ? "sun" : "moon")}</button>` +
+    navCta +
+    `</div></div>` +
+    `<section class="land-hero">` +
+    `<span class="land-pill">مجاني · أوفلاين بالكامل · بدون تسجيل دخول</span>` +
+    `<h1>فكّة — عارف تقدر تصرف كام النهاردة؟</h1>` +
+    `<p class="land-sub">بدل ما تتوه بين الكاش والفيزا والمحافظ الإلكترونية، فكّة بيجمع حساباتك في مكان واحد ويحسبلك المتاح للصرف فعليًا بعد الالتزامات والتحويش والأمانات.</p>` +
+    `<div class="land-ctas">${heroCta}${importCta}</div>` +
+    `</section>` +
+    `<div class="land-features"><h2>أهم مميزات فكّة</h2><div class="land-grid">` +
+    landFeatures
+      .map(
+        ([ic, col, title, desc]) =>
+          `<article class="land-card"><div class="land-card-head">${tile(ic, col)}<h3>${title}</h3></div><p>${desc}</p></article>`,
+      )
+      .join("") +
+    `</div></div>` +
+    `<div class="land-privacy">${icon("lock")}<p><strong>تنبيه خصوصية:</strong> كل بياناتك وأرقامك محفوظة محليًا على متصفح جهازك فقط — مفيش سيرفرات ومحدش ليه أي وصول (Access) عليها. افتكر تاخد نسخة احتياطية JSON من الإعدادات كل فترة عشان بياناتك ما تضيعش لو مسحت بيانات المتصفح أو غيّرت الجهاز.</p></div>`;
+}
+
 function renderStart() {
   $("main").innerHTML =
-    `<section><h1>أهلًا بيك في فكّة</h1><p>اكتب اسم كل مكان فيه فلوسك، ونوعه، والرصيد اللي فيه دلوقتي. الاسم بأي لغة، وشيل اللي مش محتاجه.</p><small>فلوس «ادخار» بتظهر في الإجمالي، بس مش بتتحسب من المتاح للصرف.</small>` +
+    `<section>${row(`<h1>أهلًا بيك في فكّة</h1>`, btn("← رجوع للتعريف بالبرنامج", "backToLanding", "plain"))}<p>اكتب اسم كل مكان فيه فلوسك، ونوعه، والرصيد اللي فيه دلوقتي. الاسم بأي لغة، وشيل اللي مش محتاجه.</p><small>فلوس «ادخار» بتظهر في الإجمالي، بس مش بتتحسب من المتاح للصرف.</small>` +
     `<form autocomplete="off"><div id="rows">${startWallets.map(startRow).join("")}</div>` +
     btn("+ حساب", "addRow", "plain") +
     `<span id="hint" role="alert"></span><button class="primary">ابدأ</button>` +
@@ -1003,6 +1053,22 @@ const actions = {
     $("#rows .line:last-child input").focus();
   },
   dropRow: (v, el) => el.closest(".line").remove(),
+  enterSetup: () => {
+    showLanding = false;
+    render();
+  },
+  backToLanding: () => {
+    showLanding = true;
+    render();
+  },
+  openAbout: () => {
+    viewingAbout = true;
+    render();
+  },
+  closeAbout: () => {
+    viewingAbout = false;
+    render();
+  },
 };
 
 async function run(name, v, el) {
