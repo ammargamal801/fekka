@@ -1,3 +1,27 @@
+# Fekka (فكّة) — Offline-First Personal Finance PWA
+
+**Live App:** [ammargamal801.github.io/fekka](https://ammargamal801.github.io/fekka/)
+
+An offline-first personal finance Progressive Web App (PWA) with a local Windows desktop companion for private expense tracking, budgeting, and optional Google Drive sync.
+
+## Key Features
+
+- **Offline-First Budgeting & Expense Tracking** — Works locally without requiring a server or mandatory account.
+- **Expense Splitting & Refunds** — Track shared expenses, partial repayments, and returned purchases cleanly.
+- **Savings-First Planning & Net Worth** — Manage monthly obligations, savings goals, subscriptions, and overall net worth.
+- **USD & Gold Rate Tracking** — Keep currency and gold valuations visible alongside your balance.
+- **Privacy Display Lock ("Eye Lock")** — Masks displayed numbers while keeping the app running; requires device verification to reveal.
+- **Desktop Companion (`app.py`)** — Local Windows server (`http://localhost:8765`) for desktop use.
+- **Optional Google Drive Sync** — Multi-device sync via Google Drive `drive.appdata` with explicit conflict handling (no end-to-end encryption).
+
+## Tech Stack
+
+- **Frontend / Mobile:** JavaScript, Progressive Web App (PWA)
+- **Desktop Companion:** Python (`app.py`)
+- **Optional Sync:** Google Drive API (`drive.appdata`)
+
+---
+
 # فكّة 7.0 | المزامنة وقفل العرض
 
 افتح نسخة ويندوز من app.py. أصلها http://localhost:8765، والرابط الكامل بيحتوي على مفتاح محلي مؤقت، ما تشاركوش. نسخة الموبايل https://ammargamal801.github.io/fekka/ .
