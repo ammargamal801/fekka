@@ -61,15 +61,25 @@ const pages = {
         s.wallets
           .map((w) => {
             const prot = isProtected(w.id),
-              defSav = isSavingsDefault(w.id);
-            return line(
-              tile(...typeOf(w.type).slice(1)),
-              `${auto(w.name)}${prot ? ' <span class="badge warn">🔒 ممنوع اللمس</span>' : ""}${defSav ? ' <span class="badge ok">⭐ التحويش الافتراضي</span>' : ""}${w.currency === "USD" ? `<small class="usd-tag">≈ ${usd(w.balance)}</small>` : ""}<br><small dir="auto">${esc(typeOf(w.type)[0])}</small>`,
-              `<strong class="${w.balance < 0 ? "bad" : ""}">${money(w.balance)}</strong>` +
-                btn("ظبط الرصيد", "balance", "soft", w.id) +
-                `<button type="button" class="plain" data-do="editWallet" data-v="${w.id}" aria-label="عدّل ${esc(w.name)}">${icon("pencil")}</button>` +
-                `<button type="button" class="plain" data-do="hideWallet" data-v="${w.id}" aria-label="شيل ${esc(w.name)}">${icon("trash-2")}</button>`,
-              prot ? "vault-row" : "",
+              defSav = isSavingsDefault(w.id),
+              badges =
+                (prot ? `<span class="badge warn">🔒 ممنوع اللمس</span>` : "") +
+                (defSav ? `<span class="badge ok">⭐ التحويش الافتراضي</span>` : "") +
+                (w.currency === "USD" ? `<span class="usd-tag">≈ ${usd(w.balance)}</span>` : "");
+            return (
+              `<div class="wallet-item${prot ? " vault-row" : ""}">` +
+              `<div class="wallet-top">` +
+              tile(...typeOf(w.type).slice(1)) +
+              `<div class="grow"><div class="wallet-name">${auto(w.name)}</div><small dir="auto">${esc(typeOf(w.type)[0])}</small></div>` +
+              `<strong class="wallet-bal${w.balance < 0 ? " bad" : ""}">${money(w.balance)}</strong>` +
+              `</div>` +
+              `<div class="wallet-foot">` +
+              (badges ? `<div class="wallet-badges">${badges}</div>` : "") +
+              `<div class="wallet-ops">` +
+              btn("ظبط الرصيد", "balance", "soft", w.id) +
+              `<button type="button" class="plain" data-do="editWallet" data-v="${w.id}" aria-label="عدّل ${esc(w.name)}">${icon("pencil")}</button>` +
+              `<button type="button" class="plain" data-do="hideWallet" data-v="${w.id}" aria-label="شيل ${esc(w.name)}">${icon("trash-2")}</button>` +
+              `</div></div></div>`
             );
           })
           .join(""),
