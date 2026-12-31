@@ -425,9 +425,9 @@ pages.settings = () =>
     "بياناتك",
     (s.pwa
       ? `<p><small>تصدير نسخة لملف Excel للمراجعة أو الأرشفة.</small></p>` +
-        `<div class="actions">${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}</div>`
+        `<div class="actions">${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}${btn("تصفير كل البيانات", "askResetAll", "plain bad")}</div>`
       : `<p><small>كل حاجة على جهازك في:<br><bdi dir="ltr" class="path">${esc(view.folder)}</bdi></small></p>` +
-        `<div class="actions">${btn("نسخة للآيفون (JSON)", "exportJson", "soft")}${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("افتح الفولدر", "openFolder")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}</div>` +
+        `<div class="actions">${btn("نسخة للآيفون (JSON)", "exportJson", "soft")}${btn("صدّر لـExcel", "exportCsv", "soft")}${btn("افتح الفولدر", "openFolder")}${btn("عن فكّة والخصوصية", "openAbout", "plain")}${btn("تصفير كل البيانات", "askResetAll", "plain bad")}</div>` +
         "<small>النسخ المحلية على نفس الجهاز. فعّل OneDrive فوق عشان تضمن نسخة خارجية.</small>"),
   ) +
   "</div></div>";
@@ -531,6 +531,24 @@ Object.assign(actions, {
     );
   },
   restoreNow: (name) => { Drive.stop(); return change("restore", { name }, "النسخة رجعت"); },
+  askResetAll: () =>
+    form(
+      "تصفير كل البيانات والبدء من جديد؟",
+      `<div class="guard-box">هيتم مسح كل الحسابات والعمليات والأهداف والالتزامات والديون والبدء من الصفر. هناخد نسخة احتياطية تلقائية قبل المسح.</div>` +
+        `<label class="check"><input type="checkbox" name="confirm_reset" required><span>متأكد إني عايز أصفّر كل البيانات وأبدأ من جديد</span></label>`,
+      "أيوه، صفّر كل حاجة",
+      async () => {
+        if (typeof Drive !== "undefined") Drive.stop();
+        await api("reset_all");
+        showLanding = false;
+        viewingAbout = false;
+        page = "home";
+        modal.close();
+        render();
+        toast("اتصفّرت كل البيانات (واتاخدت نسخة احتياطية تلقائية قبل المسح)", null, 10000);
+      },
+      btn("لأ، ارجع", "close"),
+    ),
   exportCsv: async () => {
     const v = await api("export");
     toast(

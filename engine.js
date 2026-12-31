@@ -869,6 +869,7 @@
       if (have.some((k) => !need.includes(k) && !extra.includes(k))) fail("بيانات العملية ناقصة أو زيادة");
       if (t.kind === "opening" && have.length !== 1) fail("الرصيد الافتتاحي لحساب واحد أو هدف واحد");
       if (!Number.isInteger(t.amount) || t.amount === 0 || (t.amount < 0 && !["adjust", "save", "debt"].includes(t.kind))) {
+        if (t.amount === 0) fail("المبلغ لازم يكون أكبر من صفر — لو عايز تصفرها امسح العملية");
         fail("المبلغ لازم يكون أكبر من صفر");
       }
       if (t.to_id !== null && t.to_id === t.wallet_id) fail("اختار حسابين مختلفين");
@@ -1277,7 +1278,7 @@
       },
       balance: (v) => {
         if (db.tx.some((t) => t.id === v.id)) return { diff: 0 };
-        const actual = parse(v.amount);
+        const actual = parseExpr(v.amount);
         const money = balances();
         if (!(v.wallet_id in money) || actual < 0) fail("الحساب أو الرصيد غلط");
         const diff = actual - money[v.wallet_id];
@@ -1588,6 +1589,12 @@
         }
       },
       backup_now: () => takeSnapshot(false),
+      reset_all: () => {
+        if (db.wallets.length) takeSnapshot(true);
+        const prevDark = getSetting("dark", "0");
+        db = emptyDb();
+        db.settings.dark = prevDark;
+      },
       restore: (v) => {
         const b = backups.find((x) => x.name === v.name);
         if (!b) fail("النسخة مش موجودة أو تالفة");
@@ -1773,12 +1780,12 @@
                   fail("حماية الحساب اتغيّرت. افتح الصفحة من جديد.");
                 const res = ACTIONS[action](payload) || {};
                 if (res.then) throw Error("Unexpected asynchronous storage action");
-                if (["restore","import_json"].includes(action)) generation++;
+                if (["restore","import_json","reset_all"].includes(action)) generation++;
                 result = {...res,state:buildState(),view:buildView(payload.view||{}),revision:revision+Number(write)};
               }
               if (write) {
                 store.put(db,"db");
-                if (action==="init" || action==="sync_apply" || ["restore","import_json","backup_now"].includes(action))
+                if (action==="init" || action==="sync_apply" || ["restore","import_json","reset_all","backup_now"].includes(action))
                   store.put(backups,"backups");
                 store.put(generation,"generation");
                 if(action!=="init")store.put(++revision,"revision");

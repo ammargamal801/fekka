@@ -785,7 +785,8 @@ Object.assign(actions, {
     const w = s.wallets.find((x) => x.id === +v);
     form(
       `ظبط رصيد ${esc(w.name)}`,
-      `<p>المسجّل ${money(w.balance)}</p>${field("الرصيد الفعلي", "amount")}` +
+      `<p>المسجّل ${money(w.balance)}</p>${field("الرصيد الفعلي (اكتب 0 لتصفير الحساب)", "amount", "", 'inputmode="decimal" placeholder="0"')}` +
+        `<div class="actions">${btn("تصفير الرصيد (0)", "zeroBalance", "soft")}</div>` +
         field("سبب الفرق (اختياري)", "note", "", 'dir="auto" maxlength="120" placeholder="مثلاً: مصاريف كاش منسية"') +
         `<label class="check"><input type="checkbox" name="as_opening"><span>ده رصيد افتتاحي (ما يتحسبش «غير معروف» في التقرير)</span></label>` +
         `<small>لو مش رصيد افتتاحي، الفرق هيتسجّل «غير معروف» في التقرير.</small>`,
@@ -804,6 +805,15 @@ Object.assign(actions, {
         toast(`الفرق ${money(Math.abs(r.diff))} ${r.diff < 0 ? "ناقص" : "زيادة"} `, () => api("undo", { id: r.id }));
       },
     );
+  },
+  zeroBalance: () => {
+    const inp = $("dialog [name=amount]");
+    if (inp) {
+      inp.value = "0";
+      inp.focus();
+    }
+    const op = $("dialog [name=as_opening]");
+    if (op) op.checked = false;
   },
   hideWallet: (v) =>
     change("hide_wallet", { id: +v, hidden: true }, "الحساب اتشال ", () =>
